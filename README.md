@@ -25,7 +25,7 @@ original graphics (switch with R1) both drawn correctly.
 
 ## Playing
 
-1. Build the app folder `PPSA58410` (below), or get it from someone who built it from **their own** copy.
+1. Build the app folder `PPSA58410` yourself from **your own** GoldenEye 007 XBLA package (below).
 2. Copy the whole folder to your PS5 (e.g. by FTP) and start it with your homebrew launcher.
 
 Saves, the log and `ge.toml` (settings) are written to the app folder.

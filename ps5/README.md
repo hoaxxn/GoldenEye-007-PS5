@@ -1,7 +1,7 @@
 # GoldenEye 007 for PS5 (work in progress)
 
-This folder holds the PlayStation 5 port of this project. Nothing in it runs
-yet: the PS5 app is still to be written.
+This folder holds the PlayStation 5 port of this project: build files, the
+PS5 app class, the settings overlay and the packaging.
 
 ## The SDK: ReXGlue with elripalda's PS5 runtime
 
@@ -40,3 +40,12 @@ The merged SDK builds on Linux x86-64 (clang 20, preset `linux-amd64`).
 - [kamb205](https://github.com/kamb205/TNA-iMPACT-Reloaded-PS5) and [ChaosTheory1075](https://github.com/ChaosTheory1075/mp3-ps5): ReXGlue PS5 ports used as references
 - [Nazky](https://github.com/Nazky): ps5-plume-triangle and UnleashedRecomp-Prospero
 - [ReXGlue](https://github.com/rexglue/rexglue-sdk) and the [Xenia](https://xenia.jp) team
+
+## Home-screen art: bring your own cover
+
+The app shows a plain "GE 007" picture (`ps5/art/default-cover.png`, drawn by
+`ps5/art/make_art.py --default`) unless you add your own: put any picture at
+`ps5/art/local/cover.png` (or `.jpg`). git ignores that folder, so your cover
+never ends up in the repository. Packaging fits it whole into `icon0.png`
+(512x512), `pic1.png` (1920x1080) and `pic0.png` (3840x2160), filling the rest
+with the colour of the picture's border. Needs Pillow (`python3-pil`).

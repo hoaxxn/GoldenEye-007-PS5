@@ -1,0 +1,101 @@
+// GoldenEye 007 - PS5 port: the PC port's app (src/ge_app.h, unchanged) with
+// what the PS5 needs instead. The app folder (the PS5 mounts it at /app0) holds
+// everything, as a PC development build does beside its program:
+//
+//   <app>/eboot.bin            the game
+//   <app>/assets/              the files from your own XBLA package (default.xex, ...)
+//   <app>/userdata/            saves, caches, logs
+//   <app>/ge.toml              settings (the in-game PC menu writes it)
+#pragma once
+
+#include <filesystem>
+
+#include <rex/cvar.h>
+#include <rex/filesystem.h>
+#include <rex/logging.h>
+
+#include <rex/system/kernel_state.h>
+
+#include "ge_app.h"
+#include "ge_ps5_menu.h"
+
+class GePs5App : public GeApp {
+ public:
+  using GeApp::GeApp;
+
+  static std::unique_ptr<rex::ui::WindowedApp> Create(rex::ui::WindowedAppContext& ctx) {
+    return std::unique_ptr<GePs5App>(new GePs5App(ctx, "ge", PPCImageConfig));
+  }
+
+  void OnConfigurePaths(rex::PathConfig& paths) override {
+    GeApp::OnConfigurePaths(paths);  // assets/, userdata/ and ge.toml in the app folder
+    // No setup window: it picks a package and a saves folder with the mouse,
+    // and the app folder already has the game.
+    rex::cvar::SetFlagByName("ge_show_setup", "false");
+  }
+
+  // There is no command line on the PS5: the GPU plugin and the renderer are
+  // set here. The classic renderer (the Xenos plugin, Vulkan on RADV): the
+  // native one compiles the game's shaders with Microsoft's DXC at run time.
+  void OnPreSetup(rex::RuntimeConfig& config) override {
+    rex::cvar::SetFlagByName("gpu_native", "false");
+    GeApp::OnPreSetup(config);
+    if (config.gpu_plugin.empty()) config.gpu_plugin = "xenos";
+    // SDL's dummy video driver on the PS5 is 1024x768: a fullscreen window
+    // would take that 4:3 size. The game window keeps the PC port's 1280x720
+    // (also the guest video mode); the presenter scales it to the TV.
+    rex::cvar::SetFlagByName("fullscreen", "false");
+    // The PC port's window settings don't apply: the picture is always 1280x720
+    // and scaled to the TV. A larger window or Render Scale (from an old ge.toml)
+    // put the aim off: the crosshair jumped to the top left.
+    rex::cvar::SetFlagByName("ge_window_width", "1280");
+    rex::cvar::SetFlagByName("ge_window_height", "720");
+    rex::cvar::SetFlagByName("ge_render_scale", "1");
+    // No mouse or keyboard: with mouse look on, the menus' crosshair followed
+    // the (absent) mouse pointer to the top left corner.
+    rex::cvar::SetFlagByName("ge_mouselook_enable", "false");
+    rex::cvar::SetFlagByName("ge_keyboard_enable", "false");
+    ge::ApplyRenderScale();
+    REXLOG_INFO("PS5: GPU plugin {}, classic renderer", config.gpu_plugin);
+  }
+
+  void OnConfigureFonts(ImFontAtlas* atlas) override {
+    GeApp::OnConfigureFonts(atlas);
+    ge::ps5menu::AddFonts(atlas);
+  }
+
+  // The settings overlay (Options + touchpad), also opened by the main menu's
+  // PC SETTINGS item instead of the PC port's mouse menu.
+  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    GeApp::OnCreateDialogs(drawer);
+    ge::ps5menu::Hooks hooks;
+    hooks.drawer = drawer;
+    hooks.post_ui = [this](std::function<void()> fn) { app_context().CallInUIThreadDeferred(std::move(fn)); };
+    hooks.pause_game = [this](bool pause) {
+      auto* ks = runtime() ? runtime()->kernel_state() : nullptr;
+      if (!ks || pause == game_paused_) return;
+      ks->ToggleGuestPause();  // holds / releases every game thread
+      game_paused_ = pause;
+    };
+    hooks.persist = [] { rex::cvar::SaveConfig(ge::ConfigPath()); };
+    hooks.upscaling_changed = [this] {
+      auto* gs = runtime() ? runtime()->graphics_system() : nullptr;
+      if (auto* presenter = gs ? gs->presenter() : nullptr)
+        presenter->ReloadGuestOutputPaintConfigFromCVarsFromUIThread();
+    };
+    hooks.quit = [] { ge::ExitGame("closing (PS5 menu Quit)"); };
+    ge::ps5menu::Install(std::move(hooks));
+    ge::SetPcSettingsOpener([this] { app_context().CallInUIThreadDeferred([] { ge::ps5menu::Open(); }); });
+  }
+
+  // The setup window needs a mouse; ge_show_setup is off (see above), so this
+  // only starts the game.
+  std::optional<rex::PathConfig> OnFinalizePaths(const rex::PathConfig& defaults,
+                                                 std::function<void(rex::PathConfig)>) override {
+    REXLOG_INFO("==== GoldenEye 007 PS5 port {} ====", GE_PS5_VERSION);
+    REXLOG_INFO("PS5: game {}", defaults.game_data_root.string());
+    return defaults;
+  }
+ private:
+  bool game_paused_ = false;
+};

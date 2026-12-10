@@ -39,6 +39,9 @@
 #include <mach-o/dyld.h>  // _NSGetExecutablePath: macOS has no /proc/self/exe
 #include <pthread.h>     // pthread_threadid_np: macOS has no gettid()
 #endif
+#if REX_PLATFORM_PS5
+#include <pthread_np.h>  // pthread_getthreadid_np: the PS5 (FreeBSD) has no gettid()
+#endif
 
 #include <rex/ui/sdl_virtual_key.h>
 #include <rex/ui/virtual_key.h>
@@ -243,6 +246,8 @@ inline DWORD GetModuleFileNameW(void*, wchar_t* out, DWORD size) {
   if (_NSGetExecutablePath(buf, &bufsize) != 0) return 0;
   const std::string narrow(buf);
   const std::wstring p(narrow.begin(), narrow.end());
+#elif REX_PLATFORM_PS5
+  const std::wstring p = L"/app0/eboot.bin";  // no /proc on the PS5: the app folder is /app0
 #else
   std::error_code ec;
   const std::wstring p = std::filesystem::read_symlink("/proc/self/exe", ec).wstring();
@@ -265,6 +270,8 @@ inline DWORD GetCurrentThreadId() {
   uint64_t tid = 0;
   pthread_threadid_np(nullptr, &tid);
   return static_cast<DWORD>(tid);
+#elif REX_PLATFORM_PS5
+  return static_cast<DWORD>(pthread_getthreadid_np());  // FreeBSD's gettid
 #else
   return static_cast<DWORD>(gettid());
 #endif

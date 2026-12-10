@@ -533,6 +533,69 @@ index 7f9ef91b..8a845220 100644
    std::vector<InputDriver*> device_owners_;
  
    std::function<bool()> guest_input_hold_;  // [svr2011]
+diff --git a/include/rex/input/ps5/ps5_input_driver.h b/include/rex/input/ps5/ps5_input_driver.h
+index a5bbddbb..cffcebd4 100644
+--- a/include/rex/input/ps5/ps5_input_driver.h
++++ b/include/rex/input/ps5/ps5_input_driver.h
+@@ -4,13 +4,49 @@
+  * logged-in PS5 user that has a controller.
+  */
+ #include <array>
++#include <atomic>
+ #include <cstdint>
++#include <functional>
+ #include <mutex>
+ 
+ #include <rex/input/input_driver.h>
+ 
+ namespace rex::input::ps5 {
+ 
++// [ge-ps5] The DualSense as read, for a title's own overlays and button
++// remapping: the buttons (bits below) and the sticks and triggers, 0..255.
++struct PadState {
++  uint32_t buttons = 0;
++  uint8_t lx = 128, ly = 128, rx = 128, ry = 128;
++  uint8_t l2 = 0, r2 = 0;
++};
++namespace pad {
++constexpr uint32_t kL3 = 0x00000002u;
++constexpr uint32_t kR3 = 0x00000004u;
++constexpr uint32_t kOptions = 0x00000008u;
++constexpr uint32_t kUp = 0x00000010u;
++constexpr uint32_t kRight = 0x00000020u;
++constexpr uint32_t kDown = 0x00000040u;
++constexpr uint32_t kLeft = 0x00000080u;
++constexpr uint32_t kL2 = 0x00000100u;
++constexpr uint32_t kR2 = 0x00000200u;
++constexpr uint32_t kL1 = 0x00000400u;
++constexpr uint32_t kR1 = 0x00000800u;
++constexpr uint32_t kTriangle = 0x00001000u;
++constexpr uint32_t kCircle = 0x00002000u;
++constexpr uint32_t kCross = 0x00004000u;
++constexpr uint32_t kSquare = 0x00008000u;
++constexpr uint32_t kTouchpad = 0x00100000u;
++}  // namespace pad
++// Sees, and may change, every controller read the game makes, before it is
++// mapped to the Xbox 360 pad; returning true gives the game a released pad.
++// Called on the game's threads: keep it short. Set it before the game starts.
++using PadFilter = std::function<bool(PadState&)>;
++void SetPadFilter(PadFilter filter);
++// Reads the first controller now, without the game (also while the game's
++// threads are paused); false when there is none.
++bool ReadFirstPad(PadState* out);
++
+ class Ps5InputDriver final : public InputDriver {
+  public:
+   explicit Ps5InputDriver(rex::ui::Window* window, size_t window_z_order);
+@@ -37,6 +73,8 @@ class Ps5InputDriver final : public InputDriver {
+   void RefreshPads();
+   Pad* FindPad(DeviceId id);
+ 
++  friend bool ReadFirstPad(PadState* out);
++  std::atomic<int32_t> first_handle_{-1};  // ReadFirstPad's, readable without mutex_
+   std::mutex mutex_;
+   std::array<Pad, kMaxPads> pads_{};
+   uint64_t next_device_id_ = 0x50530000;  // "PS"
 diff --git a/include/rex/input/sdl/sdl_input_driver.h b/include/rex/input/sdl/sdl_input_driver.h
 index cf0e3d19..3a13fe9c 100644
 --- a/include/rex/input/sdl/sdl_input_driver.h
@@ -6460,6 +6523,88 @@ index 2898a41d..e5e954d9 100644
    if (!assignment_) {
      return X_ERROR_DEVICE_NOT_CONNECTED;
    }
+diff --git a/src/input/ps5/ps5_input_driver.cpp b/src/input/ps5/ps5_input_driver.cpp
+index 273b1383..8f275fcb 100644
+--- a/src/input/ps5/ps5_input_driver.cpp
++++ b/src/input/ps5/ps5_input_driver.cpp
+@@ -77,6 +77,9 @@ int16_t AxisToXbox(uint8_t value, bool flip) {
+   return int16_t(v);
+ }
+ 
++PadFilter g_pad_filter;
++Ps5InputDriver* g_driver = nullptr;
++
+ uint64_t NowMs() {
+   return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+                       std::chrono::steady_clock::now().time_since_epoch())
+@@ -85,10 +88,34 @@ uint64_t NowMs() {
+ 
+ }  // namespace
+ 
++void SetPadFilter(PadFilter filter) { g_pad_filter = std::move(filter); }
++
++bool ReadFirstPad(PadState* out) {
++  // No mutex_: a game thread paused inside GetDeviceState may hold it.
++  const int32_t handle = g_driver ? g_driver->first_handle_.load() : -1;
++  if (handle < 0) return false;
++  ScePadDataHead data;
++  std::memset(&data, 0, sizeof(data));
++  if (scePadReadState(handle, &data) != 0) return false;
++  if (out) {
++    out->buttons = data.buttons;
++    out->lx = data.left_stick_x;
++    out->ly = data.left_stick_y;
++    out->rx = data.right_stick_x;
++    out->ry = data.right_stick_y;
++    out->l2 = data.analog_l2;
++    out->r2 = data.analog_r2;
++  }
++  return true;
++}
++
+ Ps5InputDriver::Ps5InputDriver(rex::ui::Window* window, size_t window_z_order)
+-    : InputDriver(window, window_z_order) {}
++    : InputDriver(window, window_z_order) {
++  g_driver = this;
++}
+ 
+ Ps5InputDriver::~Ps5InputDriver() {
++  if (g_driver == this) g_driver = nullptr;
+   for (Pad& pad : pads_) {
+     if (pad.handle >= 0) scePadClose(pad.handle);
+   }
+@@ -129,6 +156,7 @@ void Ps5InputDriver::RefreshPads() {
+       pad.handle = handle;
+       pad.id = DeviceId(++next_device_id_);
+       pad.packet_number = 0;
++      if (first_handle_.load() < 0) first_handle_.store(handle);
+       REXLOG_INFO("PS5 input: DualSense for user {:#x} (handle {})", uint32_t(user), handle);
+       break;
+     }
+@@ -166,6 +194,23 @@ X_RESULT Ps5InputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+     return X_ERROR_DEVICE_NOT_CONNECTED;
+   }
+   if (!out_state) return X_ERROR_SUCCESS;
++  // [ge-ps5] The title's filter (overlay, remapping) sees the pad first.
++  PadState ps;
++  ps.buttons = data.buttons;
++  ps.lx = data.left_stick_x;
++  ps.ly = data.left_stick_y;
++  ps.rx = data.right_stick_x;
++  ps.ry = data.right_stick_y;
++  ps.l2 = data.analog_l2;
++  ps.r2 = data.analog_r2;
++  if (g_pad_filter && g_pad_filter(ps)) ps = PadState{};
++  data.buttons = ps.buttons;
++  data.left_stick_x = ps.lx;
++  data.left_stick_y = ps.ly;
++  data.right_stick_x = ps.rx;
++  data.right_stick_y = ps.ry;
++  data.analog_l2 = ps.l2;
++  data.analog_r2 = ps.r2;
+   const uint32_t b = is_active() ? data.buttons : 0;
+   uint16_t buttons = 0;
+   if (b & kPadUp) buttons |= X_INPUT_GAMEPAD_DPAD_UP;
 diff --git a/src/input/sdl/sdl_input_driver.cpp b/src/input/sdl/sdl_input_driver.cpp
 index 4d5a475f..3b438654 100644
 --- a/src/input/sdl/sdl_input_driver.cpp

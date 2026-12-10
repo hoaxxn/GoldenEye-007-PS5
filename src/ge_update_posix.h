@@ -10,6 +10,21 @@
 // ge_update.py there); a dev build has neither and the page says updates need the release.
 #pragma once
 
+#if REX_PLATFORM_PS5
+// PS5: no updater (there is no Python, no fork and no install script). An
+// empty UpdaterScript() makes the menu show Check for Updates as unavailable.
+#include <cstdint>
+#include <string>
+namespace ge::update_posix {
+inline std::string UpdaterScript() { return {}; }
+inline int CheckForNewer(const std::string&, std::string&, uint64_t&, std::string& error) {
+  error = "not available on the PS5";
+  return -1;
+}
+inline bool StartUpdate(const std::string&) { return false; }
+}  // namespace ge::update_posix
+#else
+
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/syscall.h>
@@ -144,3 +159,4 @@ inline bool StartScript(const std::string& script, const char* arg) {
 inline bool StartUpdate(const std::string& script) { return StartScript(script, "--update"); }
 
 }  // namespace ge::update_posix
+#endif  // REX_PLATFORM_PS5

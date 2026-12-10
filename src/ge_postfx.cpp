@@ -199,7 +199,8 @@ void AddOverlayFont(ImFontAtlas* atlas) {
                            "/System/Library/Fonts/Helvetica.ttc",
                            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",   // Debian, Ubuntu
                            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf", // Fedora
-                           "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"}) {             // Arch
+                           "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",                // Arch
+                           "/app0/fonts/DejaVuSans-Bold.ttf"}) {                      // PS5 app
     if (access(path, R_OK) != 0) continue;
 #endif
     g_overlay_font = atlas->AddFontFromFileTTF(path, 48.0f, &config, kRanges);

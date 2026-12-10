@@ -1388,7 +1388,13 @@ bool ge_str_lookup(PPCRegister& r3) {
 // Rows: 0 How to Play, 1 Keyboard & Mouse, 2 Gamepad, 3 Gamepad Look, 4 Video,
 //       5 Online, 6 Other Settings, 7 Check for Updates, 8 Credits, 9 Done.
 namespace {
+#if REX_PLATFORM_PS5
+// PS5: the game's own five rows; the settings are in the PS5 overlay
+// (Options + touchpad, ps5/src/ge_ps5_menu.cpp).
+constexpr int kHelpRows = 5;
+#else
 constexpr int kHelpRows = 10;
+#endif
 void PrepareHelpTable(uint8_t* base) {
   if (!EnsureGuestBlocks(base)) return;
   static bool done = false;
@@ -1400,9 +1406,9 @@ void PrepareHelpTable(uint8_t* base) {
   SetCustomText(base, kTxtOnline, "Online Settings");
   SetCustomText(base, kTxtUpdates, "Check for Updates");
   SetCustomText(base, kTxtGamepadLook, "Gamepad Look");
-  const uint32_t ids[kHelpRows] = {0x9D55, kTxtKeyboard, kTxtGamepad, kTxtGamepadLook, kTxtVideo,
+  const uint32_t ids[] = {0x9D55, kTxtKeyboard, kTxtGamepad, kTxtGamepadLook, kTxtVideo,
                                    kTxtOnline, 0x9D54, kTxtUpdates, 0x9D67, 0x9D66};
-  for (int i = 0; i < kHelpRows; ++i) ST32(base, g_help_table + i * 4, ids[i]);
+  for (int i = 0; i < int(std::size(ids)); ++i) ST32(base, g_help_table + i * 4, ids[i]);
   // Ten rows need a tighter column than the original five; Done ends up about
   // where it was with eight rows (118 + 7 * 24 = 286).
   STF32(base, kHelpY0, 112.0f);
@@ -1412,9 +1418,13 @@ void PrepareHelpTable(uint8_t* base) {
 
 // Draw (sub_820FDD50): after `addi r26,r11,-15548` point r26 at our table.
 void ge_help_draw_table(PPCRegister& r26) {
+#if REX_PLATFORM_PS5
+  (void)r26;  // the game's own table
+#else
   PPCContext* ctx; uint8_t* base; getcb(ctx, base);
   PrepareHelpTable(base);
   if (g_help_table) r26.u64 = g_help_table;
+#endif
 }
 // Draw loop end: after `addi r11,r26,20` make it eight entries.
 void ge_help_draw_end(PPCRegister& r11, PPCRegister& r26) {
@@ -1422,8 +1432,10 @@ void ge_help_draw_end(PPCRegister& r11, PPCRegister& r26) {
 }
 // Update (sub_820F1248): the default row when the cursor is below the list.
 void ge_help_default_row(PPCRegister& r11) {
+#if !REX_PLATFORM_PS5
   PPCContext* ctx; uint8_t* base; getcb(ctx, base);
   PrepareHelpTable(base);
+#endif
   r11.u64 = kHelpRows - 1;
 }
 // Update: the hover loop runs over eight rows (was `cmpwi r11,5`).
@@ -1431,6 +1443,12 @@ bool ge_help_row_loop(PPCRegister& r11) { return r11.s32 < kHelpRows; }
 // Update: the chosen row (r9) is mapped onto the original handlers; the three
 // PC rows use the Other Settings path with our page flag set.
 void ge_help_route(PPCRegister& r9) {
+#if REX_PLATFORM_PS5
+  g_hover = -1;  // the game's own rows, unchanged
+  g_slider_row = -1;
+  (void)r9;
+  return;
+#endif
   switch (r9.s32) {
     case 0: r9.u64 = 0; break;                                  // How to Play
     case 1: g_page = Page::Keyboard; r9.u64 = 2; break;         // -> menu 35, ours
@@ -1928,6 +1946,10 @@ void LogSessionHeader() {
   uint64_t ram = 0;
   size_t ram_size = sizeof(ram);
   sysctlbyname("hw.memsize", &ram, &ram_size, nullptr, 0);
+#elif REX_PLATFORM_PS5
+  const std::string os = "PS5";
+  const std::string cpu = "AMD Zen 2 (8 cores)";
+  const uint64_t ram = 16ull << 30;
 #else  // Linux (os-release / cpuinfo reading as in PR #14's ge_platform.cpp)
   std::string os = "Linux";
   {

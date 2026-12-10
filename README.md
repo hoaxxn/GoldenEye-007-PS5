@@ -1,157 +1,91 @@
 <div align="center">
-  
-# GoldenEye 007 XBLA PC Recomp
 
-<img src="docs/screenshots/main-menu.jpg" alt="GoldenEye 007 main menu" width="100%">
+# GoldenEye 007 for PS5
 
-A Windows and Linux PC port of **GoldenEye 007**, based on the unreleased Xbox 360 remaster.
+A PlayStation 5 homebrew port of **GoldenEye 007**, the unreleased Xbox 360 (XBLA) remaster.<br>
+Based on [CaiusCodes' GoldenEye 007 XBLA PC Recomp](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp):
+this repository is that project, made to run on the PS5. For Windows or Linux, use the original.
 
-Widescreen and ultrawide, up to 4K, **60 FPS**, classic and enhanced graphics with keyboard and mouse controls.
-
-### [Download&nbsp;for&nbsp;Windows](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp/releases/latest/download/GoldenEye-007-Windows-x64.zip) &nbsp;·&nbsp; [Download&nbsp;for&nbsp;Linux](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp/releases/latest/download/GoldenEye-007-Linux-x64.tar.gz)
-
-<sub>Always the latest version · [Release notes](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp/releases/latest)</sub>
-
-<em>Requires your own copy of GoldenEye 007 XBLA.<br>No original game files or assets are included.</em>
-
-Free and open-source.
-
-[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/caiuscodes)
+<em>Requires your own copy of GoldenEye 007 XBLA. No game files are included or downloaded.</em>
 
 </div>
 
-## Features
+## Status
 
-### Graphics & Performance
+**Tested on a base PS5: a steady 60 FPS** (a short stutter now and then), the remastered and the
+original graphics (switch with R1) both drawn correctly.
 
-- **Native renderer:** Plume on DirectX 12 (Vulkan on Linux), with fallbacks to Vulkan and the classic renderer.
-- **Classic and enhanced graphics:** switch between the original N64 look and the remaster at any time with F or RB
-- **Widescreen and ultrawide support:** 4:3, 16:9 or 21:9
-- **Render scaling:** 1x, 1.5x, 2x or 3x the original 720p, up to 4K, with AMD FSR upscaling
-- **Image quality:** 2x or 4x MSAA, FXAA and up to 16x anisotropic filtering
-- **Display options:** fullscreen or windowed, V-Sync and FPS counter
-- **Experimental high frame rates:** 90 to 240 FPS or Unlimited with frame smoothing (Help & Options → Video Settings → Frame Rate); the game itself still runs at 60
-- **Visual options:** colour adjustments, vignette and scanlines; camera bob, weapon sway and a centre crosshair
-
-### Controls & Quality of Life
-
-- **Keyboard and mouse:** rebindable keys, adjustable sensitivity and mouse control
-- **Controller support:** Xbox controllers and the Steam Deck with the original console controls
-- **Modern Stick Look:** an optional linear right-stick camera with adjustable speed, response curve and deadzones
-- **100% completion:** optional on Windows, unlocks every mission, difficulty, 007 mode and all cheats
-- **Portable installation:** saves and settings stay in the game folder, or in a folder of your choice on Windows
-
-### Multiplayer
-
-- **LAN and virtual LAN:** matches are found automatically, at home or through Radmin VPN, ZeroTier or Hamachi
-- **Synchronised music:** every player now hears the same track
-- **Match options:** Handicaps Allowed and No Radar restored
-
-### Fixes
-
-- **Missions and levels:** progression fixes including Cradle and Runway, and restored geometry and effects
-- **Characters and weapons:** improved NPC behaviour, guard bodies, bullet holes and weapon effects
-- **Multiplayer:** collision fixes in Bunker and Frigate and corrected shotgun damage and character selection
-- **Audio and menus:** music, sound effect and menu fixes
-
-## Screenshots
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/gameplay-ultrawide.jpg" alt="Dam in 21:9 ultrawide"></td>
-    <td width="50%"><img src="docs/screenshots/lan-match.jpg" alt="A LAN match in the Temple"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/help-options.jpg" alt="Help &amp; Options with the PC settings"></td>
-    <td width="50%"><img src="docs/screenshots/lan-lobby.jpg" alt="A LAN match lobby"></td>
-  </tr>
-</table>
-
-## Download & Installation
-
-1. Download the latest release for [Windows](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp/releases/latest/download/GoldenEye-007-Windows-x64.zip) or [Linux](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp/releases/latest/download/GoldenEye-007-Linux-x64.tar.gz) ([release notes](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp/releases/latest)) and extract the **GoldenEye 007** folder anywhere you can write to (not Program Files).
-2. Run `GoldenEye 007.exe` on Windows or `GoldenEye 007.sh` on Linux.
-3. Select your Xbox 360 GoldenEye 007 package (the file named `30BA9271...`). A package placed in the GoldenEye 007 folder is found automatically.
-4. Choose your options and click **Play**.
-
-The first launch imports the game from your package and only happens once. Setup can also import an older install with a separate Setup and `Game` folder.
-
-**To reopen setup:** choose **Help & Options → Other Settings → Run Setup Again**. You can also hold **Shift** while launching `GoldenEye 007.exe` on Windows, or run `./"GoldenEye 007.sh" --setup` from a terminal on Linux.
-
-Playing on a Steam Deck? See [Steam Deck setup](docs/steam-deck.md).
-
-### System Requirements
-
-- **Windows:** Windows 10 or 11 (64-bit), a CPU with SSE4.2 and a DirectX 12 or Vulkan graphics card. Integrated graphics such as Intel HD 620 work
-- **Linux:** 64-bit (x86-64) with a Vulkan driver and glibc 2.38 or newer
-- Your own Xbox 360 **GoldenEye 007** XBLA package (Title ID `584108A9`). Only the supported build is accepted; setup checks it
-
-## Controls
-
-PC settings are in **Help & Options** on the main menu, using the keyboard, mouse or a controller. Rebind keys under **Help & Options → Keyboard & Mouse**; controllers use the original console controls.
-
-<details>
-<summary><b>Default keyboard and mouse controls</b></summary>
-
-<br>
-
-| Key | Action |
+| | |
 |---|---|
-| W, A, S, D | Move |
-| Mouse | Look / Aim |
-| Left Click | Fire |
-| Right Click | Aim / Precise Aim |
-| E | Interact |
-| R | Reload |
-| Q | Cycle gadgets |
-| Mouse Wheel | Switch weapons / Sniper zoom |
-| F | Toggle classic / enhanced graphics |
-| Ctrl | Crouch |
-| Tab | Objectives / Scores |
-| Esc / Enter | Pause |
-| Arrow Keys | D-pad |
+| Single player | works |
+| Split-screen | untested |
+| Settings menu (Options + touchpad) | new, see below |
+| LAN / System Link, online | off for now |
+| Known issues | the gold ring in the first GoldenEye logo shows grey |
 
-</details>
+## Playing
 
-## Multiplayer
+1. Build the app folder `PPSA58410` (below), or get it from someone who built it from **their own** copy.
+2. Copy the whole folder to your PS5 (e.g. by FTP) and start it with your homebrew launcher.
 
-Play LAN matches on your home network, or online through a virtual LAN such as Radmin VPN, ZeroTier or Hamachi. Matches are found automatically, so there's no IP address to enter and no port forwarding. See [Multiplayer setup](docs/multiplayer.md) for the steps and firewall help.
+Saves, the log and `ge.toml` (settings) are written to the app folder.
 
-## Updates
+### Controls
 
-**Help & Options → Check for Updates** installs a new version in a click, on Windows and on Linux (Linux needs Python 3 for this; from a terminal, `./"GoldenEye 007.sh" --update` does the same). You can also extract the new download over your GoldenEye 007 folder. Either way your imported game, saves and settings are kept.
+The game's own controls, on the DualSense: Cross = A, Circle = B, Square = X, Triangle = Y,
+L1/R1 = LB/RB, L2/R2 = LT/RT, Options = Start, touchpad click = Back (objectives / scores).
 
-## Known Limitations
+**Options + touchpad** opens the settings menu and pauses the game:
 
-- Linux is experimental and mostly tested on the Steam Deck.
-- The game runs at 60 FPS, its original speed. Frame Rate above 60 (Experimental, new renderer only) draws smoothed pictures in between; it is off in split-screen.
-- Some issues from the original unfinished build may remain.
-- Windows SmartScreen may warn about the unsigned executable.
+| Page | |
+|---|---|
+| CONTROLS | modern stick look, look and aim speed, deadzones, weapon sway, camera bob, crosshair |
+| VIDEO | screen ratio, upscaling (FSR), texture filtering, anti-aliasing, FPS counter |
+| PICTURE | brightness, contrast, saturation, colour temperature, gamma, vignette, scanlines |
+| BUTTONS | put any action on any button |
+| SYSTEM | resume, quit |
 
-## Reporting Issues
+L1/R1 change the page, up/down/left/right choose and change, Cross selects, Circle closes (and saves).
 
-[Open a GitHub Issue](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp/issues), describe what happened and attach the newest log from the GoldenEye 007 folder:
+## Building it yourself
 
-- **Windows:** `resources\runtime\logs`
-- **Linux:** `resources/runtime/logs` (please mention your distribution and graphics card)
+You need your own **GoldenEye 007 XBLA package**: the file `30BA9271...` (about 740 MB) from your
+Xbox 360's `Content/0000000000000000/584108A9/000D0000/` folder. It is only read.
 
-Stuttering, graphics problems or LAN trouble? See [Troubleshooting](docs/troubleshooting.md).
+### With Docker (Linux, macOS, Windows with WSL)
 
-## Building from Source
+```bash
+git clone https://github.com/hoaxxn/GoldenEye-007-PS5.git
+cd GoldenEye-007-PS5
+ps5/tools/docker_build.sh /path/to/30BA9271...
+```
 
-**Windows:** you'll need Visual Studio 2022 or newer with the C++ workload, LLVM/Clang, CMake, Ninja, Python 3 and your own package. Build with the `win-amd64-release` preset, then run `Make Release.bat` for the release ZIP.
+The app folder ends up in `ps5/out/PPSA58410`. The first build sets up the PS5 toolchain and takes
+about an hour (longer on Apple Silicon); later builds take minutes. Give Docker 8 GB of memory or more.
 
-**Linux:** you'll need clang 20 or newer, CMake, Ninja, Python 3, `patchelf` and a Vulkan driver. Build with the `linux-amd64-release` preset, then run `tools/make_linux_release.sh` for the release archive.
+### On Ubuntu 24.04 (x86-64)
 
-Step-by-step instructions are in [docs/BUILDING.md](docs/BUILDING.md).
+Install what [ps5/docker/Dockerfile](ps5/docker/Dockerfile) installs, then:
 
-## Development & Credits
+```bash
+ps5/tools/build_ps5.sh /path/to/30BA9271...
+```
 
-- [GoldenEye Recomp](https://github.com/SunJaycy/GoldenEye-Recomp) by SunJaycy – Original ReXGlue recompilation.
-- [GoldenEye Recomp Watch Music Fix](https://github.com/mrfox-1/GoldenEye-Recomp-Watch-Music-Fix) by mrfox-1 and contributors – Community fixes.
-- BeanTools Community Edition – Original XBLA fixes.
-- [ReXGlue](https://github.com/rexglue/rexglue-sdk) by Tom Clay and contributors – Static recompilation framework, including code derived from [Xenia](https://xenia.jp).
-- [Plume](https://github.com/zolaware/plume) and [XenosRecomp](https://github.com/hedge-dev/XenosRecomp) – Native rendering and shader translation.
+Output: `~/ge-ps5/ws/ps5/out/dist/PPSA58410`.
+
+### Your own cover
+
+Put any picture at `ps5/art/local/cover.png` (or `.jpg`) before building: it becomes the home-screen
+icon and background. Without one, a plain "GE 007" picture is used.
+
+How the port works (the ReXGlue PS5 runtime, what changed for the PS5) is in [ps5/README.md](ps5/README.md).
+
+## Credits
+
+- [CaiusCodes](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp) – the GoldenEye 007 XBLA PC Recomp this port is built from, and everyone credited there ([SunJaycy](https://github.com/SunJaycy/GoldenEye-Recomp), [mrfox-1](https://github.com/mrfox-1/GoldenEye-Recomp-Watch-Music-Fix), BeanTools Community Edition).
+- [elripalda](https://github.com/elripalda) – the ReXGlue PS5 runtime.
+- [Nazky](https://github.com/Nazky) and [mihawk-99](https://github.com/mihawk-99) – the PS5 toolchain, RADV for the PS5.
+- [ReXGlue](https://github.com/rexglue/rexglue-sdk) by Tom Clay and contributors, with code derived from [Xenia](https://xenia.jp).
 
 The project's own game-port code is released under [The Unlicense](LICENSE), and the community fixes under the [MIT licence](LICENSE-community-fixes-MIT.txt). The launcher includes GPL-3.0 components derived from [Velocity](https://github.com/hetelek/Velocity), and third-party dependencies keep their own licences; see [packaging/licenses](packaging/licenses) and [packaging/licenses-native](packaging/licenses-native).
 

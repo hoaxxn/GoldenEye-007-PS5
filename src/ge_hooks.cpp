@@ -140,6 +140,9 @@ namespace ge {
 // on Windows -- the image file is opened share-read.
 #if !defined(_WIN32)
 void LaunchSelfDetached() {
+#if REX_PLATFORM_PS5
+  // PS5: an app can't start itself again; the setting applies at the next start.
+#else
   const std::string exe = rex::filesystem::GetExecutablePath().string();
   const std::string dir = rex::filesystem::GetExecutableFolder().string();
   posix_spawn_file_actions_t actions;
@@ -149,11 +152,16 @@ void LaunchSelfDetached() {
   pid_t pid = 0;
   posix_spawn(&pid, exe.c_str(), &actions, nullptr, argv, environ);
   posix_spawn_file_actions_destroy(&actions);
+#endif
 }
 
 // Windowed mode: make the game window's content w x h, keeping it centred where
 // it was and inside the usable area of its display.
 void ResizeGameWindow(int w, int h) {
+#if REX_PLATFORM_PS5
+  (void)w, (void)h;  // the PS5 picture is always 1280x720, scaled to the TV
+  return;
+#endif
   HWND win = g_game_hwnd_for_resize();
   if (!win || w <= 0 || h <= 0) return;
   const SDL_WindowFlags flags = SDL_GetWindowFlags(win);

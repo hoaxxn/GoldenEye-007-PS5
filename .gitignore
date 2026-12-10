@@ -65,3 +65,11 @@ compile_commands.json
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# PS5 port: build output, packages and the merged SDK checkout
+/ps5/out/
+/ps5/build/
+/ps5/rexglue-ps5/
+*.elf
+*.ffpkg
+*.pkg

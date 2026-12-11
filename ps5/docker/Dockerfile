@@ -20,8 +20,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libxtst-dev \
         libxinerama-dev libxt-dev libdrm-dev libgbm-dev libpipewire-0.3-dev libusb-1.0-0-dev \
         libasound2-dev libpulse-dev libdbus-1-dev libudev-dev libgl-dev libegl-dev \
+        wget bzip2 zip p7zip-full lz4 jq bc time procps patchelf squashfs-tools gnupg git-lfs clang-format clang-tidy \
+        autoconf automake libtool python3-dev python3-venv locales tzdata \
+        libssl-dev zlib1g-dev libzstd-dev liblz4-dev libffi-dev libopus-dev libvulkan-dev \
     && rm -rf /var/lib/apt/lists/* \
     && pip3 install --no-cache-dir --break-system-packages 'meson>=1.4,<2'
+
+# Vulkan headers 1.4 (Ubuntu's libvulkan-dev is too old for the PS5 RADV build).
+RUN git clone -q --depth 1 --branch v1.4.328 https://github.com/KhronosGroup/Vulkan-Headers.git /tmp/vk \
+    && cp -r /tmp/vk/include/vulkan /tmp/vk/include/vk_video /usr/local/include/ && rm -rf /tmp/vk
 
 # A normal user (Ubuntu 24.04's "ubuntu", UID 1000, renamed).
 RUN usermod -l builder -d /home/builder -m ubuntu && groupmod -n builder ubuntu \

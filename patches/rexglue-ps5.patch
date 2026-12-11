@@ -1904,7 +1904,7 @@ index fea1dda6..20c114c9 100644
          *out_action = FileAction::kOverwritten;
          break;
 diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
-index f5e2c20e..e0c94ffc 100644
+index f5e2c20e..8749111a 100644
 --- a/src/graphics/command_processor.cpp
 +++ b/src/graphics/command_processor.cpp
 @@ -38,11 +38,25 @@
@@ -1974,7 +1974,7 @@ index f5e2c20e..e0c94ffc 100644
  
    bool matched = false;
    do {
-@@ -1096,14 +1130,30 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+@@ -1096,14 +1130,31 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
                      polls, is_memory ? "memory" : "register", poll_reg_addr,
                      wait_info & 0x7, ref, mask, value);
        if (trace && polls == 1) rex::timeline::Record(rex::timeline::kGpuWaitBegin, poll_reg_addr, ref);
@@ -1990,12 +1990,13 @@ index f5e2c20e..e0c94ffc 100644
          PrepareForWait();
 -        if (!REXCVAR_GET(vsync)) {
 -          // User wants it fast and dangerous.
-+        if (!REXCVAR_GET(vsync) &&
-+            std::chrono::steady_clock::now() <
-+                wait_deadline - std::chrono::milliseconds(60) + std::chrono::microseconds(500)) {
-+          // V-Sync off: stay responsive for the first 0.5 ms of a wait, then
-+          // poll every 1 ms like V-Sync on (ge: it busy-yielded for the whole
-+          // wait, a CPU core spinning while the GPU waited on the game).
++        if (std::chrono::steady_clock::now() <
++            wait_deadline - std::chrono::milliseconds(60) + std::chrono::microseconds(20000)) {
++          // Stay responsive for the first 20 ms of a wait (a frame and more),
++          // then poll every 1 ms. [ge-ps5] With V-Sync on this slept 1 ms from
++          // the first poll: the game answers within the frame, but each of its
++          // ~50 waits a frame lost a whole sleep, longer than 1 ms on the PS5
++          // (30 FPS where the remaster draws a lot). The GPU thread has a core.
            rex::thread::MaybeYield();
          } else {
 -          rex::thread::Sleep(std::chrono::milliseconds(wait / 0x100));

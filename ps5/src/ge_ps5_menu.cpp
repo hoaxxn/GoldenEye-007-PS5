@@ -185,27 +185,6 @@ void Gyro(PadState& p) {
   // While the motors run and a few frames after (about 0.15 s).
   if (vib > 0.02f) g_shake_frames = 9;
   else if (g_shake_frames > 0) --g_shake_frames;
-  // For the log: what the gyro and the right stick read during a burst, so a
-  // drift while firing can be told apart (gyro, stick or the game itself).
-  static int burst_n = 0, bursts_logged = 0;
-  static float sum_gx = 0, sum_gy = 0, sum_rx = 0, sum_ry = 0;
-  if (vib > 0.02f) {
-    ++burst_n;
-    sum_gx += p.gyro_x - rest_x;
-    sum_gy += p.gyro_y - rest_y;
-    sum_rx += float(p.rx) - 128.0f;
-    sum_ry += float(p.ry) - 128.0f;
-  } else if (burst_n > 0) {
-    if (burst_n >= 20 && bursts_logged < 30) {
-      ++bursts_logged;
-      REXLOG_INFO("PS5 gyro: burst {} frames, gyro {:+.3f}/{:+.3f} rad/s, stick {:+.1f}/{:+.1f}, "
-                  "rest {:+.3f}/{:+.3f}, mode {}, aiming {}",
-                  burst_n, sum_gx / burst_n, sum_gy / burst_n, sum_rx / burst_n, sum_ry / burst_n,
-                  rest_x, rest_y, mode, aiming);
-    }
-    burst_n = 0;
-    sum_gx = sum_gy = sum_rx = sum_ry = 0;
-  }
   const float gx = p.gyro_x - rest_x, gy = p.gyro_y - rest_y;
   if (mode == 0 || (mode == 1 && !aiming)) return;
   GyroAxis(p.rx, -gy);  // turning the pad left (+y) looks left

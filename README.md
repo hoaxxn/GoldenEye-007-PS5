@@ -8,7 +8,8 @@ Not to be confused with N64-based GoldenEye ports: this one is the Xbox 360 rema
 Based on [CaiusCodes' GoldenEye 007 XBLA PC Recomp](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp):
 this repository is that project, made to run on the PS5. For Windows or Linux, use the original.
 
-<em>Requires your own copy of GoldenEye 007 XBLA. No game files are included or downloaded.</em>
+<em>Requires a jailbroken PS5 that runs homebrew, and your own copy of GoldenEye 007 XBLA.<br>
+No game files are included or downloaded.</em>
 
 </div>
 
@@ -39,13 +40,18 @@ which costs frames in busy scenes and makes the first-time stutters stronger.
 | | |
 |---|---|
 | Single player | works |
-| Split-screen multiplayer (one console) | untested |
+| Split-screen multiplayer (one console) | works: tested with a DualSense and an Xbox controller\* connected to the PS5 |
 | Settings menu (Options + touchpad) | works |
 | System Link (LAN, PS5 to PS5) | creating a match works (it waits for players); a match between two consoles is untested |
 | System Link with the PC version | not yet (the PS5 can't use the game's ports 1000/1001, so it uses 41000/41001) |
 | Known issues | short stutters the first time a place is seen (see below) |
 
+\* An Xbox controller on the PS5 via [ghostcontrol-8bitdo](https://github.com/kh-mitya/ghostcontrol-8bitdo).
+
 ## Playing
+
+You need a **jailbroken PS5** that can run homebrew (a homebrew launcher, FTP access to the
+console). This port does not run on a PS5 without a jailbreak.
 
 1. Build the app yourself from **your own** GoldenEye 007 XBLA package (below).
 2. Copy the folder `PPSA58410` to your PS5 (e.g. by FTP) and start it with your homebrew launcher,

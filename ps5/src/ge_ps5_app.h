@@ -8,7 +8,10 @@
 //   <app>/ge.toml              settings (the in-game PC menu writes it)
 #pragma once
 
+#include <algorithm>
 #include <filesystem>
+#include <string>
+#include <vector>
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -41,6 +44,25 @@ class GePs5App : public GeApp {
     // and anti-aliasing off are the PC port's defaults already.
     SetDefault("ge_render_scale", "2");  // 1440p
     SetDefault("ge_screen_ratio", "16:9");
+    // Logs: a few small ones, not one more each start for ever.
+    SetDefault("log_max_file_size_mb", "2");
+    SetDefault("log_max_files", "2");
+    TrimLogs();
+  }
+
+  // Each start writes logs/ge_NNN.log (a loose app folder) and nothing ever
+  // removed the old ones: keep the newest 4, so with this start's there are 5.
+  static void TrimLogs() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::vector<fs::path> logs;
+    for (const auto& e : fs::directory_iterator(ge::Ps5WritableRoot() / "logs", ec)) {
+      const std::string name = e.path().filename().string();
+      if (e.is_regular_file(ec) && name.starts_with("ge_") && name.ends_with(".log"))
+        logs.push_back(e.path());
+    }
+    std::sort(logs.begin(), logs.end());  // ge_001 ... ge_123: zero-padded, so by age
+    for (size_t i = 0; i + 4 < logs.size(); ++i) fs::remove(logs[i], ec);
   }
 
   // Changes a setting's default, so ge.toml (which keeps only what differs

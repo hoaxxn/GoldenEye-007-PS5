@@ -32,6 +32,8 @@ this repository is that project, made to run on the PS5. For Windows or Linux, u
 **Tested on a base PS5: a steady 60 FPS**, the remastered and the original graphics (switch with
 R1) both drawn correctly. The first time a place is seen it can stutter briefly while its shaders
 are compiled; after that it plays smoothly ([details](#shaders-and-the-first-stutters)).
+**Best played at 720p** (the default): higher resolutions hardly change how this game looks, but
+make those first-time stutters stronger, most of all at 4K.
 
 | | |
 |---|---|
@@ -100,7 +102,7 @@ closes it again and saves.
 | BUTTONS | put any action on any button, shown with the DualSense's buttons |
 | EXTRAS | unlock everything (missions, 007 mode, all cheats), N64-style details, resume, restart, quit |
 
-**Resolution:** 720p (the default) runs steadiest. The game's graphics are simple enough that 1440p
+**Resolution:** 720p (the default) runs steadiest and is the recommended setting. The game's graphics are simple enough that 1440p
 or 4K look hardly any different on the TV (FSR scales the picture up either way), but they cost
 more while new shaders compile: at 4K the first-time stutters are clearly stronger, 1440p is in
 between.

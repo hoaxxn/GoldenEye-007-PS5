@@ -19,8 +19,9 @@ W=${GE_PS5_WORK:-$HOME/ge-ps5}
 TITLE_ID=${TITLE_ID:-PPSA58410}
 JOBS=${JOBS:-6}
 SDK_COMMIT=083cf08
+TRI_COMMIT=d54d9ad  # ps5-plume-triangle, the toolchain this port is tested with
 tri=${PS5_TRIANGLE:-$W/tri}
-sdk=$W/rexglue-ps5
+sdk=${GE_SDK_DIR:-$W/rexglue-ps5}  # the builder image has it ready in /opt/ge-ps5
 ws=$W/ws
 game=$W/game
 CC=${CC_HOST:-clang-20}
@@ -31,7 +32,11 @@ mkdir -p "$W"
 # ---- the PS5 toolchain (once) ----
 if [[ ! -f $tri/build/host/ps5-native-tool || ! -f $tri/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a ]]; then
   step "PS5 toolchain (ps5-plume-triangle, once)"
-  [[ -d $tri ]] || git clone -q --recursive https://github.com/Nazky/ps5-plume-triangle "$tri"
+  if [[ ! -d $tri ]]; then
+    git clone -q https://github.com/Nazky/ps5-plume-triangle "$tri"
+    git -C "$tri" checkout -q "$TRI_COMMIT"
+    git -C "$tri" submodule update -q --init --recursive
+  fi
   (cd "$tri" && bash tools/build.sh)
 fi
 PS5_SDK=$tri/.deps/native/ps5-payload-sdk

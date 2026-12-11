@@ -1,0 +1,4 @@
+# The builder image needs only the SDK patch. Everything else stays out, above
+# all your game package (xbla/) and anything built from it.
+*
+!patches/rexglue-ps5.patch

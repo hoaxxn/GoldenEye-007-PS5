@@ -46,7 +46,7 @@ REXCVAR_DEFINE_STRING(ps5_bind_objectives, "touchpad", "PS5",
 REXCVAR_DEFINE_BOOL(ps5_vibration, true, "PS5", "DualSense vibration");
 REXCVAR_DEFINE_STRING(ps5_gyro, "off", "PS5",
                       "Gyro aiming: off, aim (while aiming with L2) or on (always)");
-REXCVAR_DEFINE_DOUBLE(ps5_gyro_speed, 1.0, "PS5", "Gyro aiming speed").range(0.2, 3.0);
+REXCVAR_DEFINE_DOUBLE(ps5_gyro_speed, 2.0, "PS5", "Gyro aiming speed").range(0.2, 4.0);
 REXCVAR_DEFINE_BOOL(ps5_gyro_invert_y, false, "PS5", "Gyro aiming: invert up/down");
 
 namespace ge::ps5menu {
@@ -151,7 +151,10 @@ void GyroAxis(uint8_t& stick, float rate) {
 }
 void Gyro(PadState& p) {
   const int mode = g_gyro_mode.load();
-  if (mode == 0 || (mode == 1 && p.l2 <= 64)) return;
+  // After Remap, so p holds the game's buttons: Aim is L2, Precise Aim L1,
+  // whichever buttons the player put them on.
+  const bool aiming = p.l2 > 64 || (p.buttons & pad::kL1);
+  if (mode == 0 || (mode == 1 && !aiming)) return;
   GyroAxis(p.rx, -p.gyro_y);  // turning the pad left (+y) looks left
   GyroAxis(p.ry, g_gyro_invert.load() ? p.gyro_x : -p.gyro_x);  // tilting it up looks up
 }
@@ -279,8 +282,8 @@ std::vector<Tab> BuildTabs() {
   tabs.push_back({"MOTION", "VIBRATION & GYRO",
                   {Toggle("Vibration", "ps5_vibration"),
                    Pick("Gyro Aiming", "ps5_gyro", {{"OFF", "off"}, {"While Aiming", "aim"}, {"Always", "on"}},
-                        "Turn and tilt the controller to aim. While Aiming: only with L2 held."),
-                   Slider("Gyro Speed", "ps5_gyro_speed", 0.2f, 3.0f, 0.1f),
+                        "Turn and tilt the controller to aim. While Aiming: only while Aim (L2) or Precise Aim (L1) is held."),
+                   Slider("Gyro Speed", "ps5_gyro_speed", 0.2f, 4.0f, 0.1f),
                    Toggle("Gyro Invert Up/Down", "ps5_gyro_invert_y")}});
   tabs.push_back({"VIDEO", "VIDEO",
                   {Restart(Pick("Resolution", "ge_render_scale",

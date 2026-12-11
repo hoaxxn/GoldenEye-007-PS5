@@ -29,15 +29,17 @@ this repository is that project, made to run on the PS5. For Windows or Linux, u
 
 ## Status
 
-**Tested on a base PS5: a steady 60 FPS** (a short stutter now and then), the remastered and the
-original graphics (switch with R1) both drawn correctly.
+**Tested on a base PS5: a steady 60 FPS**, the remastered and the original graphics (switch with
+R1) both drawn correctly. The first time a place is seen it can stutter briefly while its shaders
+are compiled; after that it plays smoothly ([details](#shaders-and-the-first-stutters)).
 
 | | |
 |---|---|
 | Single player | works |
-| Split-screen | untested |
+| Split-screen multiplayer (one console) | untested |
 | Settings menu (Options + touchpad) | works |
-| LAN / System Link, online | off for now |
+| System Link (LAN, PS5 to PS5) | creating a match works (it waits for players); a match between two consoles is untested |
+| System Link with the PC version | not yet (the PS5 can't use the game's ports 1000/1001, so it uses 41000/41001) |
 | Known issues | the gold ring in the first GoldenEye logo shows grey; short stutters the first time a place is seen (see below) |
 
 ## Playing
@@ -45,6 +47,11 @@ original graphics (switch with R1) both drawn correctly.
 1. Build the app yourself from **your own** GoldenEye 007 XBLA package (below).
 2. Copy the folder `PPSA58410` to your PS5 (e.g. by FTP) and start it with your homebrew launcher,
    or, if you built the single file `PPSA58410.ffpkg`, put that where ShadowMountPlus mounts it.
+
+**Updating:** copy the new folder over the old one; your settings (`ge.toml`), saves and shader
+cache (`userdata/`) stay. The PS5 keeps the tile's name and picture from when the app was
+registered: if those changed, remove the tile and register the app again with your homebrew tool
+(back up `ge.toml` and `userdata/` first, some tools delete the folder with the tile).
 
 ### Shaders and the first stutters
 
@@ -71,6 +78,11 @@ read-only `.ffpkg`, to `/data/GoldenEye007` instead.
 The game's own controls, on the DualSense: Cross = A, Circle = B, Square = X, Triangle = Y,
 L1/R1 = LB/RB, L2/R2 = LT/RT, Options = Start, touchpad click = Back (objectives / scores).
 
+**Gyro aiming:** turn and tilt the DualSense to aim, on top of the right stick. Off by default;
+switch it on in the settings menu (MOTION): **While Aiming** (only while Aim, L2, or Precise Aim,
+L1, is held: the stick moves Bond, the controller fine-tunes the shot) or **Always**. Speed and
+up/down direction can be set there too. **Vibration** is on by default (MOTION).
+
 ### Settings menu: Options + touchpad
 
 Press **Options and the touchpad together** at any time: the game pauses and the settings folder
@@ -80,7 +92,7 @@ closes it again and saves.
 | Page | |
 |---|---|
 | CONTROLS | modern stick look, look and aim speed, deadzones, weapon sway, camera bob, crosshair |
-| MOTION | vibration (on by default), gyro aiming (off, while aiming with L2, always), gyro speed |
+| MOTION | vibration (on by default), gyro aiming (off, while aiming with L2 or L1, always), gyro speed |
 | VIDEO | resolution (720p, 1440p, 4K), screen ratio, upscaling (FSR), texture filtering, anti-aliasing, new shaders (wait or keep moving), FPS counter |
 | PICTURE | brightness, contrast, saturation, colour temperature, gamma, vignette, scanlines |
 | BUTTONS | put any action on any button, shown with the DualSense's buttons |
@@ -103,12 +115,23 @@ cp /path/to/30BA9271... xbla/
 ```
 
 That's all: `build.sh` finds the package in `xbla/` (or takes its path: `./build.sh /path/to/30BA9271...`),
-builds in Docker (Linux, macOS, Windows with WSL; give Docker 8 GB of memory or more) or directly on
-Ubuntu 24.04 x86-64 with the tools of [ps5/docker/Dockerfile](ps5/docker/Dockerfile), and puts the
-app folder in `ps5/out/PPSA58410`.
+builds it and puts the app folder in `ps5/out/PPSA58410`.
 
-The first build sets up the PS5 toolchain and takes about an hour (longer on Apple Silicon); later
-builds take minutes.
+**With Docker** (Linux, macOS, Windows with WSL; give Docker 8 GB of memory or more), the default:
+the build runs in the ready-made builder image `ghcr.io/hoaxxn/goldeneye-007-ps5-builder`
+(a one-time download of a few GB), which already has the PS5 toolchain and the patched ReXGlue SDK.
+It holds no game files: GitHub builds it from this repository
+([.github/workflows/builder-image.yml](.github/workflows/builder-image.yml)), and only the game
+itself is translated and compiled on your machine, from your package. That takes about 15 to 30
+minutes the first time (longer on Apple Silicon), later builds a few minutes.
+
+**Without the ready-made image** (you'd rather build every part yourself):
+
+- `GE_LOCAL_IMAGE=1 ./build.sh` builds the same image locally from
+  [ps5/docker/Dockerfile](ps5/docker/Dockerfile) (about an hour, once).
+- On Ubuntu 24.04 x86-64 with the tools of [ps5/docker/Dockerfile](ps5/docker/Dockerfile) installed
+  (clang 20 and the packages listed there), `./build.sh` builds directly, without Docker; the first
+  build sets up the PS5 toolchain (about an hour) in `~/ge-ps5`. `GE_DOCKER=1` forces Docker.
 
 **One file instead of a folder:** `GE_FFPKG=1 ./build.sh` also makes `ps5/out/PPSA58410.ffpkg`, a
 UFS2 image that ShadowMountPlus mounts and starts as it is (made with
@@ -127,7 +150,8 @@ How the port works (the ReXGlue PS5 runtime, what changed for the PS5) is in [ps
 - [CaiusCodes](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp) – the GoldenEye 007 XBLA PC Recomp this port is built from, and everyone credited there ([SunJaycy](https://github.com/SunJaycy/GoldenEye-Recomp), [mrfox-1](https://github.com/mrfox-1/GoldenEye-Recomp-Watch-Music-Fix), BeanTools Community Edition).
 - [elripalda](https://github.com/elripalda) – the ReXGlue PS5 runtime.
 - [Nazky](https://github.com/Nazky) and [mihawk-99](https://github.com/mihawk-99) – the PS5 toolchain, RADV for the PS5.
-- [mkw-pit-stop](https://github.com/exploitizm/mkw-pit-stop) – the idea for drawing the DualSense button icons; [SvenGDK](https://github.com/SvenGDK/UFS2Tool) – UFS2Tool for the optional `.ffpkg`.
+- [mkw-pit-stop](https://github.com/exploitizm/mkw-pit-stop) – the idea for drawing the DualSense button icons.
+- [SvenGDK's UFS2Tool](https://github.com/SvenGDK/UFS2Tool) – builds the optional `.ffpkg`.
 - [ReXGlue](https://github.com/rexglue/rexglue-sdk) by Tom Clay and contributors, with code derived from [Xenia](https://xenia.jp).
 
 The project's own game-port code is released under [The Unlicense](LICENSE), and the community fixes under the [MIT licence](LICENSE-community-fixes-MIT.txt). The launcher includes GPL-3.0 components derived from [Velocity](https://github.com/hetelek/Velocity), and third-party dependencies keep their own licences; see [packaging/licenses](packaging/licenses) and [packaging/licenses-native](packaging/licenses-native).

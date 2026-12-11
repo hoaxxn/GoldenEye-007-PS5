@@ -158,6 +158,12 @@ docker run --rm --platform linux/amd64 \
 The app folder is then in `ps5/out/PPSA58410`. `latest` fits the newest version of this repository;
 for an older checkout, `build.sh` picks the matching tag (`sdk-...`) by itself.
 
+**A fixed version:** each [release](https://github.com/hoaxxn/GoldenEye-007-PS5/releases) is a tag
+(e.g. `ps5-v0.9`). To build exactly that version, clone it with
+`git clone --branch ps5-v0.9 https://github.com/hoaxxn/GoldenEye-007-PS5.git`; its builder image is
+tagged the same (`ghcr.io/hoaxxn/goldeneye-007-ps5-builder:ps5-v0.9`). Releases hold no app and no
+game files, only the source: you build them with your own package as above.
+
 **Without the ready-made image** (you'd rather build every part yourself):
 
 - `GE_LOCAL_IMAGE=1 ./build.sh` builds the same image locally from

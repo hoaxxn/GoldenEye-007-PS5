@@ -31,9 +31,10 @@ this repository is that project, made to run on the PS5. For Windows or Linux, u
 
 **Tested on a base PS5: a steady 60 FPS**, the remastered and the original graphics (switch with
 R1) both drawn correctly. The first time a place is seen it can stutter briefly while its shaders
-are compiled; after that it plays smoothly ([details](#shaders-and-the-first-stutters)).
-**Best played at 720p** (the default): higher resolutions hardly change how this game looks, but
-make those first-time stutters stronger, most of all at 4K.
+are compiled ([details](#shaders-and-the-first-stutters)); a few short hitches (a single late
+frame) can still happen at some spots after that, at any resolution.
+**1440p is the default and the recommended setting:** the game's graphics hardly gain from 4K,
+which costs frames in busy scenes and makes the first-time stutters stronger.
 
 | | |
 |---|---|
@@ -97,15 +98,15 @@ closes it again and saves.
 |---|---|
 | CONTROLS | modern stick look, look and aim speed, deadzones, weapon sway, camera bob, crosshair |
 | MOTION | vibration (on by default) and its strength for your own shots (10%) and for getting hit (100%), gyro aiming (off, while aiming with L2 or L1, always), gyro speed |
-| VIDEO | resolution (720p by default, 1440p, 4K), screen ratio, upscaling (FSR), texture filtering, anti-aliasing, new shaders (wait or keep moving), FPS counter |
+| VIDEO | resolution (720p, 1440p by default, 4K), screen ratio, upscaling (FSR), texture filtering, anti-aliasing, new shaders (wait or keep moving), FPS counter |
 | PICTURE | brightness, contrast, saturation, colour temperature, gamma, vignette, scanlines |
 | BUTTONS | put any action on any button, shown with the DualSense's buttons |
 | EXTRAS | unlock everything (missions, 007 mode, all cheats), N64-style details, resume, restart, quit |
 
-**Resolution:** 720p (the default) runs steadiest and is the recommended setting. The game's graphics are simple enough that 1440p
-or 4K look hardly any different on the TV (FSR scales the picture up either way), but they cost
-more while new shaders compile: at 4K the first-time stutters are clearly stronger, 1440p is in
-between.
+**Resolution:** 1440p (the default) is the recommended setting. The game's graphics are simple
+enough that 720p, 1440p and 4K look hardly any different on the TV (FSR scales the picture up
+either way). 4K costs frames in busy scenes and makes the first-time stutters clearly stronger;
+720p and 1440p run about the same.
 
 Settings that only apply after a restart say **RESTART REQUIRED** next to them once changed:
 EXTRAS > **Restart Game** saves them and starts the game again. Return to Arcade in the game's menu

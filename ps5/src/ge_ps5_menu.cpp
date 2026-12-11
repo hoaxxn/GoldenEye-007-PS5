@@ -153,13 +153,19 @@ void LoadGyro() {
 void VibrationFor(const PadState& p) {
   rex::input::ps5::SetVibrationScale(p.r2 > 64 ? g_vib_shots.load() : g_vib_hits.load());
 }
+// Frames left in which the motors' shake still reaches the gyro.
+int g_shake_frames = 0;
 void GyroAxis(uint8_t& stick, float rate) {
-  // rad/s: a held pad's tremor, a little more while the motors shake it.
-  const float kNoise = 0.03f + 0.1f * rex::input::ps5::VibrationNow();
+  // rad/s: a held pad's tremor; while the motors shake it, a wider band, so
+  // the shake (it read as a slow turn, left or right) is not taken as aiming.
+  const float kNoise = g_shake_frames > 0 ? 0.15f : 0.03f;
   if (std::fabs(rate) < kNoise) return;
   const float sign = rate > 0 ? 1.0f : -1.0f;
   const float dz = std::clamp(g_deadzone.load(), 0.0f, 0.5f) * 127.0f;
-  const float push = dz + (std::fabs(rate) - kNoise) * g_gyro_speed.load() * 60.0f;
+  // Past the game's stick deadzone, but eased in over the first 0.05 rad/s:
+  // a jump straight to the deadzone made noise at the threshold step the aim.
+  const float over = std::fabs(rate) - kNoise;
+  const float push = dz * std::min(over / 0.05f, 1.0f) + over * g_gyro_speed.load() * 60.0f;
   const float v = float(stick) + sign * push;
   stick = uint8_t(std::clamp(v, 0.0f, 255.0f));
 }
@@ -168,18 +174,39 @@ void Gyro(PadState& p) {
   // After Remap, so p holds the game's buttons: Aim is L2, Precise Aim L1,
   // whichever buttons the player put them on.
   const bool aiming = p.l2 > 64 || (p.buttons & pad::kL1);
-  // While the motors run, their shake reads as a slow steady turn (the aim
-  // drifted one way while firing): a running average of what the gyro reads
-  // then (about 0.2 s) is taken off; it fades once the shaking stops.
-  static float bias_x = 0, bias_y = 0;
-  if (rex::input::ps5::VibrationNow() > 0) {
-    bias_x += (p.gyro_x - bias_x) * 0.08f;
-    bias_y += (p.gyro_y - bias_y) * 0.08f;
-  } else {
-    bias_x *= 0.8f;
-    bias_y *= 0.8f;
+  const float vib = rex::input::ps5::VibrationNow();
+  // The sensor's own offset at rest (it read as a slow turn: the aim crept
+  // up while only Aim was held): learnt while the pad is still and quiet.
+  static float rest_x = 0, rest_y = 0;
+  if (vib <= 0.02f && std::fabs(p.gyro_x - rest_x) < 0.08f && std::fabs(p.gyro_y - rest_y) < 0.08f) {
+    rest_x = std::clamp(rest_x + (p.gyro_x - rest_x) * 0.02f, -0.1f, 0.1f);
+    rest_y = std::clamp(rest_y + (p.gyro_y - rest_y) * 0.02f, -0.1f, 0.1f);
   }
-  const float gx = p.gyro_x - bias_x, gy = p.gyro_y - bias_y;
+  // While the motors run and a few frames after (about 0.15 s).
+  if (vib > 0.02f) g_shake_frames = 9;
+  else if (g_shake_frames > 0) --g_shake_frames;
+  // For the log: what the gyro and the right stick read during a burst, so a
+  // drift while firing can be told apart (gyro, stick or the game itself).
+  static int burst_n = 0, bursts_logged = 0;
+  static float sum_gx = 0, sum_gy = 0, sum_rx = 0, sum_ry = 0;
+  if (vib > 0.02f) {
+    ++burst_n;
+    sum_gx += p.gyro_x - rest_x;
+    sum_gy += p.gyro_y - rest_y;
+    sum_rx += float(p.rx) - 128.0f;
+    sum_ry += float(p.ry) - 128.0f;
+  } else if (burst_n > 0) {
+    if (burst_n >= 20 && bursts_logged < 30) {
+      ++bursts_logged;
+      REXLOG_INFO("PS5 gyro: burst {} frames, gyro {:+.3f}/{:+.3f} rad/s, stick {:+.1f}/{:+.1f}, "
+                  "rest {:+.3f}/{:+.3f}, mode {}, aiming {}",
+                  burst_n, sum_gx / burst_n, sum_gy / burst_n, sum_rx / burst_n, sum_ry / burst_n,
+                  rest_x, rest_y, mode, aiming);
+    }
+    burst_n = 0;
+    sum_gx = sum_gy = sum_rx = sum_ry = 0;
+  }
+  const float gx = p.gyro_x - rest_x, gy = p.gyro_y - rest_y;
   if (mode == 0 || (mode == 1 && !aiming)) return;
   GyroAxis(p.rx, -gy);  // turning the pad left (+y) looks left
   GyroAxis(p.ry, g_gyro_invert.load() ? gx : -gx);  // tilting it up looks up

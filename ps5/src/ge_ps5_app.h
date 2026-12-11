@@ -37,8 +37,9 @@ class GePs5App : public GeApp {
     // and the app folder already has the game.
     rex::cvar::SetFlagByName("ge_show_setup", "false");
     // The PS5's defaults (ge.toml is read after this, so a saved choice wins):
-    // 16:9 for the TV (720p stays: steadiest while new shaders compile). Upscaling FSR, 4x texture filtering
+    // 16:9 for the TV, 1440p. Upscaling FSR, 4x texture filtering
     // and anti-aliasing off are the PC port's defaults already.
+    SetDefault("ge_render_scale", "2");  // 1440p
     SetDefault("ge_screen_ratio", "16:9");
   }
 

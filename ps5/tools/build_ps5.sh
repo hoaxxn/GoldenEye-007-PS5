@@ -9,7 +9,8 @@
 #   rexglue-ps5/ elripalda's runtime at 083cf08 + patches/rexglue-ps5.patch
 #   ws/          a copy of this repository (codegen writes generated/ there)
 #   game/        the files extracted from your package
-# Output: ws/ps5/out/dist/<title id>/ (eboot.bin, sce_sys, sce_module, assets).
+# Output: ws/ps5/out/dist/<title id>/ (eboot.bin, sce_sys, sce_module, assets)
+# and, with GE_FFPKG=1, the same as one file, ws/ps5/out/dist/<title id>.ffpkg.
 set -euo pipefail
 
 pkg=$(realpath "${1:?your GoldenEye 007 XBLA package (30BA9271...)}")
@@ -105,4 +106,28 @@ step "package"
 PS5_PAYLOAD_SDK=$PS5_SDK bash "$ws/ps5/tools/ps5_package.sh" "$out" "$tri" "$TITLE_ID" "$game" \
   > "$W/package.log" 2>&1 || { tail -40 "$W/package.log"; exit 1; }
 tail -2 "$W/package.log"
+
+# ---- one file: <title id>.ffpkg, a UFS2 image of the app folder (ShadowMountPlus) ----
+# Optional (GE_FFPKG=1): made with SvenGDK's UFS2Tool (BSD-2-Clause), fetched once and checked.
+if [[ ${GE_FFPKG:-0} == 1 ]]; then
+  ufs_ver=v4.1
+  ufs_sum=5a0cd3f89a9a1255640f19e81eb213bcffbd274e14d4c402189aa3d18bd068af
+  ufs=$W/ufs2tool-$ufs_ver/linux-x64-selfcontained/UFS2Tool
+  if [[ ! -x $ufs ]]; then
+    step "UFS2Tool $ufs_ver (once)"
+    rm -rf "$W/ufs2tool-$ufs_ver" && mkdir -p "$W/ufs2tool-$ufs_ver"
+    curl -fsSL -o "$W/ufs2tool-$ufs_ver/u.zip" \
+      "https://github.com/SvenGDK/UFS2Tool/releases/download/$ufs_ver/linux-x64-selfcontained.zip"
+    echo "$ufs_sum  $W/ufs2tool-$ufs_ver/u.zip" | sha256sum -c --quiet
+    unzip -q "$W/ufs2tool-$ufs_ver/u.zip" -d "$W/ufs2tool-$ufs_ver" && chmod +x "$ufs"
+  fi
+  step "ffpkg"
+  img=$ws/ps5/out/dist/$TITLE_ID.ffpkg
+  rm -f "$img"
+  "$ufs" newfs -O 2 -b 65536 -f 65536 -m 0 -S 4096 -i 262144 -D "$ws/ps5/out/dist/$TITLE_ID" "$img" \
+    > "$W/ffpkg.log" 2>&1 || { tail -20 "$W/ffpkg.log"; exit 1; }
+  "$ufs" fsck_ufs -nf "$img" | tee -a "$W/ffpkg.log" | grep -q "is clean" ||
+    { tail -20 "$W/ffpkg.log"; echo "the .ffpkg image did not check clean" >&2; exit 1; }
+  echo "==> $img ($(du -h "$img" | cut -f1))"
+fi
 step "done: $ws/ps5/out/dist/$TITLE_ID"

@@ -22,6 +22,7 @@ struct Hooks {
   std::function<void()> persist;                       // write ge.toml
   std::function<void()> upscaling_changed;             // presenter re-reads its effect
   std::function<void()> quit;                          // close the game
+  std::function<void()> restart;                       // save and start the game again
 };
 
 // The menu's fonts, from the app's OnConfigureFonts (bundled in <app>/fonts).

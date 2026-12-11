@@ -338,6 +338,29 @@ index 96d362b3..7fa0b668 100644
    struct FxaaConstants {
      uint32_t size[2];
      float size_inv[2];
+diff --git a/include/rex/graphics/graphics_system.h b/include/rex/graphics/graphics_system.h
+index ac6b056e..a1225637 100644
+--- a/include/rex/graphics/graphics_system.h
++++ b/include/rex/graphics/graphics_system.h
+@@ -44,6 +44,18 @@ class WindowedAppContext;
+ 
+ namespace rex::graphics {
+ 
++// [ge-ps5] Loading the shader storage at start: pipelines created so far and
++// in all (total 0 while the shaders are still read and translated); active
++// from launch until the storage is loaded. Any thread.
++struct ShaderPreloadProgress {
++  bool active = false;
++  uint32_t done = 0, total = 0;
++};
++ShaderPreloadProgress GetShaderPreloadProgress();
++void SetShaderPreloadActive(bool active);
++void SetShaderPreloadTotal(uint32_t total);
++void AddShaderPreloadDone();
++
+ class CommandProcessor;
+ 
+ class GraphicsSystem : public system::IGraphicsSystem {
 diff --git a/include/rex/graphics/pipeline/shader/spirv_translator.h b/include/rex/graphics/pipeline/shader/spirv_translator.h
 index dce3dbfe..56c36526 100644
 --- a/include/rex/graphics/pipeline/shader/spirv_translator.h
@@ -534,10 +557,10 @@ index 7f9ef91b..8a845220 100644
  
    std::function<bool()> guest_input_hold_;  // [svr2011]
 diff --git a/include/rex/input/ps5/ps5_input_driver.h b/include/rex/input/ps5/ps5_input_driver.h
-index a5bbddbb..cffcebd4 100644
+index a5bbddbb..a1230540 100644
 --- a/include/rex/input/ps5/ps5_input_driver.h
 +++ b/include/rex/input/ps5/ps5_input_driver.h
-@@ -4,13 +4,49 @@
+@@ -4,13 +4,54 @@
   * logged-in PS5 user that has a controller.
   */
  #include <array>
@@ -556,6 +579,9 @@ index a5bbddbb..cffcebd4 100644
 +  uint32_t buttons = 0;
 +  uint8_t lx = 128, ly = 128, rx = 128, ry = 128;
 +  uint8_t l2 = 0, r2 = 0;
++  // The six-axis sensor's angular velocity, rad/s, in the DualSense's frame
++  // (x right, y up out of the face when flat, z toward the player).
++  float gyro_x = 0, gyro_y = 0, gyro_z = 0;
 +};
 +namespace pad {
 +constexpr uint32_t kL3 = 0x00000002u;
@@ -580,6 +606,8 @@ index a5bbddbb..cffcebd4 100644
 +// Called on the game's threads: keep it short. Set it before the game starts.
 +using PadFilter = std::function<bool(PadState&)>;
 +void SetPadFilter(PadFilter filter);
++// Vibration on or off (default on); off also stops the motors at the next update.
++void SetVibrationEnabled(bool enabled);
 +// Reads the first controller now, without the game (also while the game's
 +// threads are paused); false when there is none.
 +bool ReadFirstPad(PadState* out);
@@ -587,7 +615,7 @@ index a5bbddbb..cffcebd4 100644
  class Ps5InputDriver final : public InputDriver {
   public:
    explicit Ps5InputDriver(rex::ui::Window* window, size_t window_z_order);
-@@ -37,6 +73,8 @@ class Ps5InputDriver final : public InputDriver {
+@@ -37,6 +78,8 @@ class Ps5InputDriver final : public InputDriver {
    void RefreshPads();
    Pad* FindPad(DeviceId id);
  
@@ -665,10 +693,19 @@ index 00000000..8af63307
 +
 +}  // namespace rex::kernel::xam
 diff --git a/include/rex/rex_app.h b/include/rex/rex_app.h
-index 1f524802..f717fe92 100644
+index 1f524802..356ee60f 100644
 --- a/include/rex/rex_app.h
 +++ b/include/rex/rex_app.h
-@@ -261,6 +261,9 @@ class ReXApp : public ui::WindowedApp, public ui::WindowListener, public ui::Win
+@@ -244,6 +244,8 @@ class ReXApp : public ui::WindowedApp, public ui::WindowListener, public ui::Win
+   /// Kick off the deferred module launch: shader storage init,
+   /// PrepareModuleLaunch, main thread resume, background wait.
+   virtual void LaunchModule();
++  // The rest of LaunchModule once the shader storage is loaded (UI thread).
++  void StartModule(system::object_ref<system::XThread> main_thread);
+ 
+   // --- Accessors for subclass use ---
+   Runtime* runtime() const { return runtime_.get(); }
+@@ -261,6 +263,9 @@ class ReXApp : public ui::WindowedApp, public ui::WindowListener, public ui::Win
    /// Set a callback that provides guest frame stats to the debug overlay.
    void SetGuestFrameStats(ui::DebugOverlayDialog::FrameStatsProvider provider);
  
@@ -746,6 +783,41 @@ index e81df523..76c32c90 100644
  };
  
  }  // namespace rex::system
+diff --git a/include/rex/system/xsocket.h b/include/rex/system/xsocket.h
+index a1b44437..66867744 100644
+--- a/include/rex/system/xsocket.h
++++ b/include/rex/system/xsocket.h
+@@ -14,11 +14,30 @@
+ #include <queue>
+ 
+ #include <rex/math.h>
++#include <rex/platform.h>
+ #include <rex/system/xobject.h>
+ #include <rex/types.h>
+ 
+ namespace rex::system {
+ 
++// [ps5 port] The PS5 refuses ports below 1024 (EACCES), and System Link uses
++// 1000 and 1001, so there the game's low ports are moved up by kLowPortShift
++// on the OS socket and back down for the game. Two PS5s agree; a PC still on
++// 1000 does not hear them (it would need the same shift).
++#if REX_PLATFORM_PS5
++constexpr uint16_t kLowPortShift = 40000;
++inline uint16_t HostPort(uint16_t guest) {
++  return (guest != 0 && guest < 1024) ? uint16_t(guest + kLowPortShift) : guest;
++}
++inline uint16_t GuestPort(uint16_t host) {
++  return (host >= kLowPortShift && host < kLowPortShift + 1024) ? uint16_t(host - kLowPortShift)
++                                                                 : host;
++}
++#else
++inline uint16_t HostPort(uint16_t guest) { return guest; }
++inline uint16_t GuestPort(uint16_t host) { return host; }
++#endif
++
+ struct XSOCKADDR {
+   rex::be<uint16_t> address_family;
+   char sa_data[14];
 diff --git a/include/rex/ui/imgui_dialog.h b/include/rex/ui/imgui_dialog.h
 index a7ab6b30..703a4087 100644
 --- a/include/rex/ui/imgui_dialog.h
@@ -2769,10 +2841,16 @@ index 2be0e8ee..72ae14c7 100644
    ID3D12Device* device = command_processor_.GetD3D12Provider().GetDevice();
  
 diff --git a/src/graphics/graphics_system.cpp b/src/graphics/graphics_system.cpp
-index c7ebeab6..ec4e3e66 100644
+index c7ebeab6..e0eaad14 100644
 --- a/src/graphics/graphics_system.cpp
 +++ b/src/graphics/graphics_system.cpp
-@@ -14,16 +14,20 @@
+@@ -9,21 +9,26 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <atomic>
+ #include <chrono>
+ #include <thread>
  #include <rex/ps5_diag.h>
  #include <rex/graphics/graphics_system.h>
  #include <rex/timeline.h>
@@ -2793,7 +2871,7 @@ index c7ebeab6..ec4e3e66 100644
  #include <rex/graphics/command_processor.h>
  #include <rex/graphics/flags.h>
  #include <rex/kernel/xboxkrnl/video.h>
-@@ -35,9 +39,20 @@
+@@ -35,9 +40,20 @@
  #include <rex/ui/window.h>
  #include <rex/ui/windowed_app_context.h>
  
@@ -2815,7 +2893,7 @@ index c7ebeab6..ec4e3e66 100644
  
  // [svr2011] The guest's vblank rate (its frame clock), Hz; 0 = the video
  // mode's (vsync off: 1 kHz).
-@@ -46,6 +61,34 @@ REXCVAR_DEFINE_BOOL(store_shaders, true, "GPU",
+@@ -46,6 +62,34 @@ REXCVAR_DEFINE_BOOL(store_shaders, true, "GPU",
                      "Store shaders persistently and load them when loading games to avoid "
                      "runtime spikes and freezes when playing the game not for the first time.");
  
@@ -2850,7 +2928,28 @@ index c7ebeab6..ec4e3e66 100644
  namespace {
  
  rex::graphics::CommandProcessor::SwapPostEffect ParseSwapPostEffect(
-@@ -163,41 +206,193 @@ X_STATUS GraphicsSystem::SetupGuestGpu(runtime::FunctionDispatcher* function_dis
+@@ -67,6 +111,20 @@ rex::graphics::CommandProcessor::SwapPostEffect ParseSwapPostEffect(
+ 
+ namespace rex::graphics {
+ 
++namespace {
++std::atomic<bool> g_preload_active{false};
++std::atomic<uint32_t> g_preload_done{0}, g_preload_total{0};
++}  // namespace
++ShaderPreloadProgress GetShaderPreloadProgress() {
++  return {g_preload_active.load(), g_preload_done.load(), g_preload_total.load()};
++}
++void SetShaderPreloadActive(bool active) {
++  if (active) g_preload_done = g_preload_total = 0;
++  g_preload_active = active;
++}
++void SetShaderPreloadTotal(uint32_t total) { g_preload_total = total; }
++void AddShaderPreloadDone() { g_preload_done.fetch_add(1); }
++
+ // Nvidia Optimus/AMD PowerXpress support.
+ // These exports force the process to trigger the discrete GPU in multi-GPU
+ // systems.
+@@ -163,41 +221,193 @@ X_STATUS GraphicsSystem::SetupGuestGpu(runtime::FunctionDispatcher* function_dis
          uint64_t guest_tick_frequency = chrono::Clock::guest_tick_frequency();
          uint64_t vsync_interval_ticks =
              std::max(uint64_t(1), uint64_t(double(guest_tick_frequency) / refresh_rate_hz));
@@ -2937,10 +3036,7 @@ index c7ebeab6..ec4e3e66 100644
 +            last_frame_time += interval_ticks;
 +            if (current_time - last_frame_time >= interval_ticks) {
 +              last_frame_time = current_time;
-             }
--            const uint64_t left = last_frame_time + interval - current_time;
--            if (left > guest_tick_frequency / 500) {  // > 2 ms
--              rex::thread::Sleep(std::chrono::milliseconds(1));
++            }
 +#if REX_PLATFORM_WIN32
 +            // ge: phase lock to the display (see vblank_phase_lock): stretch or
 +            // shorten the next interval by up to 0.1 ms.
@@ -3005,7 +3101,10 @@ index c7ebeab6..ec4e3e66 100644
 +                  }
 +                }
 +              }
-+            }
+             }
+-            const uint64_t left = last_frame_time + interval - current_time;
+-            if (left > guest_tick_frequency / 500) {  // > 2 ms
+-              rex::thread::Sleep(std::chrono::milliseconds(1));
 +#endif
 +            if (REXCVAR_GET(vblank_timing_log)) {
 +              if (prev_fire) {
@@ -3068,7 +3167,7 @@ index c7ebeab6..ec4e3e66 100644
          return 0;
        }));
    // TODO: set_can_debugger_suspend not yet ported
-@@ -350,8 +545,12 @@ void GraphicsSystem::DispatchInterruptCallback(uint32_t source, uint32_t cpu) {
+@@ -350,8 +560,12 @@ void GraphicsSystem::DispatchInterruptCallback(uint32_t source, uint32_t cpu) {
  
    uint64_t args[] = {source, interrupt_callback_data_};
    REX_TIMELINE(kInterruptBegin, source, cpu);
@@ -6428,6 +6527,48 @@ index 9f7cd745..8724867c 100644
  void VulkanCommandProcessor::UpdateDynamicState(const draw_util::ViewportInfo& viewport_info,
                                                  bool primitive_polygonal,
                                                  reg::RB_DEPTHCONTROL normalized_depth_control) {
+diff --git a/src/graphics/vulkan/pipeline_cache.cpp b/src/graphics/vulkan/pipeline_cache.cpp
+index 91ac08f6..813581f3 100644
+--- a/src/graphics/vulkan/pipeline_cache.cpp
++++ b/src/graphics/vulkan/pipeline_cache.cpp
+@@ -33,6 +33,7 @@
+ #include <rex/memory.h>
+ #include <rex/graphics/util/draw.h>
+ #include <rex/graphics/flags.h>
++#include <rex/graphics/graphics_system.h>
+ #include <rex/graphics/pipeline_util.h>
+ #include <rex/graphics/pipeline/shader/spirv_builder.h>
+ #include <rex/graphics/pipeline/shader/spirv_translator.h>
+@@ -621,6 +622,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+     pipeline_creations.push_back(creation_arguments);
+   }
+ 
++  SetShaderPreloadTotal(uint32_t(pipeline_creations.size()));
+   if (!pipeline_creations.empty()) {
+     {
+       std::lock_guard<std::mutex> lock(creation_request_lock_);
+@@ -659,6 +661,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+         if (EnsurePipelineCreated(pipeline_creations[creation_index])) {
+           created_pipeline_count.fetch_add(1);
+         }
++        AddShaderPreloadDone();
+       }
+     };
+ 
+@@ -705,6 +708,13 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+   shader_storage_cache_root_ = cache_root;
+   shader_storage_title_id_ = title_id;
+ 
++  // [ge-ps5] Position both files at their end before the writer appends: C
++  // needs a seek between reading and writing a stream. glibc lets it pass;
++  // the PS5's libc dropped every write after the first run's loading, so the
++  // storage never grew past the first session (every level compiled again).
++  rex::filesystem::Seek(shader_storage_file_, 0, SEEK_END);
++  rex::filesystem::Seek(pipeline_storage_file_, 0, SEEK_END);
++
+   // Start the storage writing thread.
+   storage_write_flush_shaders_ = false;
+   storage_write_flush_pipelines_ = false;
 diff --git a/src/graphics/vulkan/shared_memory.cpp b/src/graphics/vulkan/shared_memory.cpp
 index 1b37e1ca..9cb3fbfc 100644
 --- a/src/graphics/vulkan/shared_memory.cpp
@@ -6524,24 +6665,45 @@ index 2898a41d..e5e954d9 100644
      return X_ERROR_DEVICE_NOT_CONNECTED;
    }
 diff --git a/src/input/ps5/ps5_input_driver.cpp b/src/input/ps5/ps5_input_driver.cpp
-index 273b1383..8f275fcb 100644
+index 273b1383..f1c66394 100644
 --- a/src/input/ps5/ps5_input_driver.cpp
 +++ b/src/input/ps5/ps5_input_driver.cpp
-@@ -77,6 +77,9 @@ int16_t AxisToXbox(uint8_t value, bool flip) {
+@@ -8,6 +8,7 @@
+  */
+ #include <rex/input/ps5/ps5_input_driver.h>
+ 
++#include <atomic>
+ #include <chrono>
+ #include <cstring>
+ 
+@@ -77,6 +78,21 @@ int16_t AxisToXbox(uint8_t value, bool flip) {
    return int16_t(v);
  }
  
 +PadFilter g_pad_filter;
++std::atomic<bool> g_vibration{true};
++constexpr size_t kGyroInRest = 0x28 - 12;  // ScePadData's angular velocity, after the head
++
++void ReadGyro(const ScePadDataHead& data, PadState* ps) {
++  float g[3];
++  std::memcpy(g, data.rest + kGyroInRest, sizeof(g));
++  for (float& v : g)
++    if (!(v > -40.0f && v < 40.0f)) v = 0;  // NaN or out of the sensor's range
++  ps->gyro_x = g[0];
++  ps->gyro_y = g[1];
++  ps->gyro_z = g[2];
++}
 +Ps5InputDriver* g_driver = nullptr;
 +
  uint64_t NowMs() {
    return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
                        std::chrono::steady_clock::now().time_since_epoch())
-@@ -85,10 +88,34 @@ uint64_t NowMs() {
+@@ -85,10 +101,36 @@ uint64_t NowMs() {
  
  }  // namespace
  
 +void SetPadFilter(PadFilter filter) { g_pad_filter = std::move(filter); }
++void SetVibrationEnabled(bool enabled) { g_vibration = enabled; }
 +
 +bool ReadFirstPad(PadState* out) {
 +  // No mutex_: a game thread paused inside GetDeviceState may hold it.
@@ -6558,6 +6720,7 @@ index 273b1383..8f275fcb 100644
 +    out->ry = data.right_stick_y;
 +    out->l2 = data.analog_l2;
 +    out->r2 = data.analog_r2;
++    ReadGyro(data, out);
 +  }
 +  return true;
 +}
@@ -6573,7 +6736,7 @@ index 273b1383..8f275fcb 100644
    for (Pad& pad : pads_) {
      if (pad.handle >= 0) scePadClose(pad.handle);
    }
-@@ -129,6 +156,7 @@ void Ps5InputDriver::RefreshPads() {
+@@ -129,6 +171,7 @@ void Ps5InputDriver::RefreshPads() {
        pad.handle = handle;
        pad.id = DeviceId(++next_device_id_);
        pad.packet_number = 0;
@@ -6581,7 +6744,7 @@ index 273b1383..8f275fcb 100644
        REXLOG_INFO("PS5 input: DualSense for user {:#x} (handle {})", uint32_t(user), handle);
        break;
      }
-@@ -166,6 +194,23 @@ X_RESULT Ps5InputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+@@ -166,6 +209,24 @@ X_RESULT Ps5InputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
      return X_ERROR_DEVICE_NOT_CONNECTED;
    }
    if (!out_state) return X_ERROR_SUCCESS;
@@ -6594,6 +6757,7 @@ index 273b1383..8f275fcb 100644
 +  ps.ry = data.right_stick_y;
 +  ps.l2 = data.analog_l2;
 +  ps.r2 = data.analog_r2;
++  ReadGyro(data, &ps);
 +  if (g_pad_filter && g_pad_filter(ps)) ps = PadState{};
 +  data.buttons = ps.buttons;
 +  data.left_stick_x = ps.lx;
@@ -6605,6 +6769,18 @@ index 273b1383..8f275fcb 100644
    const uint32_t b = is_active() ? data.buttons : 0;
    uint16_t buttons = 0;
    if (b & kPadUp) buttons |= X_INPUT_GAMEPAD_DPAD_UP;
+@@ -229,8 +290,9 @@ X_RESULT Ps5InputDriver::SetDeviceVibration(DeviceId id, X_INPUT_VIBRATION* vibr
+   if (!pad) return X_ERROR_DEVICE_NOT_CONNECTED;
+   if (vibration) {
+     ScePadVibrationParam param;
+-    param.large_motor = uint8_t(uint16_t(vibration->left_motor_speed) >> 8);
+-    param.small_motor = uint8_t(uint16_t(vibration->right_motor_speed) >> 8);
++    const bool on = g_vibration.load();
++    param.large_motor = on ? uint8_t(uint16_t(vibration->left_motor_speed) >> 8) : 0;
++    param.small_motor = on ? uint8_t(uint16_t(vibration->right_motor_speed) >> 8) : 0;
+     scePadSetVibration(pad->handle, &param);
+   }
+   return X_ERROR_SUCCESS;
 diff --git a/src/input/sdl/sdl_input_driver.cpp b/src/input/sdl/sdl_input_driver.cpp
 index 4d5a475f..3b438654 100644
 --- a/src/input/sdl/sdl_input_driver.cpp
@@ -6837,10 +7013,10 @@ index 2068b736..5170b3a8 100644
      }
 diff --git a/src/kernel/xam/ge_lan.cpp b/src/kernel/xam/ge_lan.cpp
 new file mode 100644
-index 00000000..72932dc1
+index 00000000..9755cd9e
 --- /dev/null
 +++ b/src/kernel/xam/ge_lan.cpp
-@@ -0,0 +1,385 @@
+@@ -0,0 +1,386 @@
 +#if defined(_WIN32)
 +#include <winsock2.h>
 +#include <ws2tcpip.h>
@@ -6857,6 +7033,7 @@ index 00000000..72932dc1
 +
 +#include <rex/cvar.h>
 +#include <rex/logging.h>
++#include <rex/system/xsocket.h>
 +
 +#if defined(_WIN32)
 +#else
@@ -7208,7 +7385,7 @@ index 00000000..72932dc1
 +      sockaddr_in to{};
 +      to.sin_family = AF_INET;
 +      to.sin_addr.s_addr = htonl(target);
-+      to.sin_port = htons(port);
++      to.sin_port = htons(rex::system::HostPort(port));
 +      const int sent = sendto(s.handle, reinterpret_cast<const char*>(data), int(size), 0,
 +                              reinterpret_cast<sockaddr*>(&to), sizeof(to));
 +      if (sent < 0 && g_send_errors_logged < 8) {
@@ -9948,7 +10125,7 @@ index c24fbd13..d8d23954 100644
    REXSYS_DEBUG("XEvent {:08X} ({})", handle(), manual_reset_ ? "manual" : "auto");
    SaveObject(stream);
 diff --git a/src/system/xsocket.cpp b/src/system/xsocket.cpp
-index aac9afb3..0bfbbcd4 100644
+index aac9afb3..12808a74 100644
 --- a/src/system/xsocket.cpp
 +++ b/src/system/xsocket.cpp
 @@ -32,10 +32,16 @@
@@ -10145,6 +10322,24 @@ index aac9afb3..0bfbbcd4 100644
  
  // [ps5 port] An IPv4 address as the host's sockaddr_in. N_XSOCKADDR_IN's
  // 16-bit family is the Windows / Linux layout; a BSD one (the PS5) starts
+@@ -243,7 +404,7 @@ static sockaddr_in NativeInet(const N_XSOCKADDR_IN& in) {
+   sin.sin_len = sizeof(sin);
+ #endif
+   sin.sin_family = AF_INET;
+-  sin.sin_port = htons(uint16_t(in.sin_port));
++  sin.sin_port = htons(HostPort(uint16_t(in.sin_port)));
+   sin.sin_addr.s_addr = htonl(uint32_t(in.sin_addr));
+   return sin;
+ }
+@@ -303,7 +464,7 @@ object_ref<XSocket> XSocket::Accept(N_XSOCKADDR* name, int* name_len) {
+   // [ps5 port] Back in the guest's layout (a BSD sockaddr starts with a length byte).
+   N_XSOCKADDR_IN in;
+   in.sin_family = n_sockaddr.sin_family;
+-  in.sin_port = ntohs(n_sockaddr.sin_port);
++  in.sin_port = GuestPort(ntohs(n_sockaddr.sin_port));
+   in.sin_addr = ntohl(n_sockaddr.sin_addr.s_addr);
+   std::memset(in.x_sin_zero, 0, sizeof(in.x_sin_zero));
+   const int out_len = std::min<int>(int(sizeof(in)), *name_len > 0 ? *name_len : int(sizeof(in)));
 @@ -330,28 +491,30 @@ int XSocket::Recv(uint8_t* buf, uint32_t buf_len, uint32_t flags) {
  
  int XSocket::RecvFrom(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADDR_IN* from,
@@ -10195,7 +10390,7 @@ index aac9afb3..0bfbbcd4 100644
 -    from->sin_addr = ntohl(nfrom.sin_addr.s_addr);  // BE <- BE
 -    from->sin_port = ntohs(nfrom.sin_port);           // [svr2011] (the same: it was byte-swapped)
 +    from->sin_addr = ntohl(nfrom.sin_addr.s_addr);  // be<> field takes host order
-+    from->sin_port = ntohs(nfrom.sin_port);
++    from->sin_port = GuestPort(ntohs(nfrom.sin_port));
      std::memset(from->x_sin_zero, 0, sizeof(from->x_sin_zero));
    }
  
@@ -10216,7 +10411,7 @@ index aac9afb3..0bfbbcd4 100644
 -    nto.sin_port = htons(uint16_t(to->sin_port));
 +    nto.sin_addr.s_addr = htonl(to->sin_addr);
 +    nto.sin_family = AF_INET;
-+    nto.sin_port = htons(to->sin_port);
++    nto.sin_port = htons(HostPort(uint16_t(to->sin_port)));
    }
  
    return sendto(native_handle_, reinterpret_cast<char*>(buf), buf_len, flags,
@@ -10964,10 +11159,18 @@ index e1a5287c..90bdb2e7 100644
      return nullptr;
    }
 diff --git a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
-index 6f1e89ff..654e726d 100644
+index 6f1e89ff..12e7e3c4 100644
 --- a/src/ui/rex_app.cpp
 +++ b/src/ui/rex_app.cpp
-@@ -46,12 +46,89 @@
+@@ -35,6 +35,7 @@
+ #include <rex/system/achievement_manager.h>
+ #include <rex/system/gpu_plugin.h>
+ #include <rex/system/kernel_state.h>
++#include <rex/graphics/graphics_system.h>
+ #include <rex/system/xthread.h>
+ #include <rex/ui/graphics_provider.h>
+ #include <rex/ui/keybinds.h>
+@@ -46,12 +47,89 @@
  #include <algorithm>
  #include <chrono>
  #include <filesystem>
@@ -11057,7 +11260,7 @@ index 6f1e89ff..654e726d 100644
  
  REXCVAR_DEFINE_STRING(gpu_plugin, "", "GPU",
                        "GPU emulation plugin to load at startup (e.g. 'xenos'); empty disables "
-@@ -217,27 +294,39 @@ bool ReXApp::SetupEnvironment() {
+@@ -217,27 +295,39 @@ bool ReXApp::SetupEnvironment() {
  }
  
  bool ReXApp::ConstructRuntime(const PathConfig& paths) {
@@ -11103,7 +11306,7 @@ index 6f1e89ff..654e726d 100644
                                       paths.update_data_root, paths.cache_root, paths.metadata_root);
    runtime_->set_app_context(&app_context());
  
-@@ -268,6 +357,11 @@ bool ReXApp::ConstructRuntime(const PathConfig& paths) {
+@@ -268,6 +358,11 @@ bool ReXApp::ConstructRuntime(const PathConfig& paths) {
      auto* input_sys = static_cast<rex::input::InputSystem*>(runtime_->input_system());
      if (input_sys) {
        input_sys->SetActiveCallback([this]() {
@@ -11115,7 +11318,7 @@ index 6f1e89ff..654e726d 100644
          if (!debug_overlay_ && !console_overlay_ && !settings_overlay_ && !achievements_overlay_)
            return true;
          return !imgui_drawer_->GetIO().WantCaptureMouse;
-@@ -290,7 +384,10 @@ bool ReXApp::ConstructRuntime(const PathConfig& paths) {
+@@ -290,7 +385,10 @@ bool ReXApp::ConstructRuntime(const PathConfig& paths) {
      }
      std::string host_tail{tail};
      std::replace(host_tail.begin(), host_tail.end(), '\\', '/');
@@ -11127,7 +11330,7 @@ index 6f1e89ff..654e726d 100644
      if (!std::filesystem::is_regular_file(xex_host)) {
        auto msg = fmt::format("Entrypoint XEX not found: {}", xex_host.string());
        REXLOG_ERROR("{}", msg);
-@@ -330,7 +427,7 @@ bool ReXApp::SetupPresentation() {
+@@ -330,7 +428,7 @@ bool ReXApp::SetupPresentation() {
    OnPreSetup(config_);
  
    if (!config_.graphics && !config_.gpu_plugin.empty()) {
@@ -11136,7 +11339,7 @@ index 6f1e89ff..654e726d 100644
      if (!config_.graphics) {
        // Fatal by design: no silent headless fallback.
        auto msg =
-@@ -349,8 +446,14 @@ bool ReXApp::SetupPresentation() {
+@@ -349,8 +447,14 @@ bool ReXApp::SetupPresentation() {
      }
    }
  
@@ -11153,7 +11356,7 @@ index 6f1e89ff..654e726d 100644
    if (!window_) {
      REXLOG_ERROR("Failed to create window");
      return false;
-@@ -366,10 +469,17 @@ bool ReXApp::SetupPresentation() {
+@@ -366,10 +470,17 @@ bool ReXApp::SetupPresentation() {
    if (REXCVAR_GET(fullscreen)) {
      window_->SetFullscreen(true);
    }
@@ -11174,7 +11377,7 @@ index 6f1e89ff..654e726d 100644
    });
    window_->Open();
  
-@@ -410,35 +520,40 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
+@@ -410,35 +521,40 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
    // gated eager font upload in SetImmediateDrawer is skipped (font uploads
    // lazily on the first Draw instead).
    imgui_drawer_->SetPresenterAndImmediateDrawer(presenter, drawer);
@@ -11244,7 +11447,52 @@ index 6f1e89ff..654e726d 100644
  
    OnCreateDialogs(imgui_drawer_.get());
  }
-@@ -629,4 +744,10 @@ void ReXApp::SetGuestFrameStats(ui::DebugOverlayDialog::FrameStatsProvider provi
+@@ -477,10 +593,35 @@ void ReXApp::LaunchModule() {
+       uint32_t title_id = runtime_->kernel_state()->title_id();
+       if (title_id != 0) {
+         REXLOG_INFO("Initializing shader storage for title {:08X}...", title_id);
++#if REX_PLATFORM_PS5
++        // [ge-ps5] Every stored pipeline is compiled before the game starts.
++        // On a worker thread, so the UI thread keeps drawing (the title can
++        // show graphics::GetShaderPreloadProgress); the launch goes on after.
++        graphics::SetShaderPreloadActive(true);
++        auto pending = std::make_shared<system::object_ref<system::XThread>>(std::move(main_thread));
++        std::thread([this, graphics_system, title_id, pending, root = runtime_->cache_root()] {
++          const auto start = std::chrono::steady_clock::now();
++          graphics_system->InitializeShaderStorage(root, title_id, true);
++          REXLOG_INFO("Shader storage loaded in {} ms",
++                      std::chrono::duration_cast<std::chrono::milliseconds>(
++                          std::chrono::steady_clock::now() - start).count());
++          app_context().CallInUIThreadDeferred([this, pending] {
++            graphics::SetShaderPreloadActive(false);
++            if (!shutting_down_.load(std::memory_order_acquire)) StartModule(std::move(*pending));
++          });
++        }).detach();
++        return;
++#else
+         graphics_system->InitializeShaderStorage(runtime_->cache_root(), title_id, true);
++#endif
+       }
+     }
++    StartModule(std::move(main_thread));
++  });
++}
+ 
++void ReXApp::StartModule(system::object_ref<system::XThread> main_thread) {
++  {
+     OnPostLaunchModule(main_thread.get());
+     main_thread->Resume();
+ 
+@@ -492,7 +633,7 @@ void ReXApp::LaunchModule() {
+         app_context().CallInUIThread([this]() { app_context().QuitFromUIThread(); });
+       }
+     });
+-  });
++  }
+ }
+ 
+ std::function<void(PathConfig)> ReXApp::MakeResumeCallback() {
+@@ -629,4 +770,10 @@ void ReXApp::SetGuestFrameStats(ui::DebugOverlayDialog::FrameStatsProvider provi
    }
  }
  

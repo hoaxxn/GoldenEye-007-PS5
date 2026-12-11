@@ -7,7 +7,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential clang-20 lld-20 llvm-20 clang lld llvm cmake ninja-build pkg-config \
-        git ca-certificates curl rsync xz-utils zstd file sudo \
+        git ca-certificates curl rsync unzip xz-utils zstd file sudo \
         python3 python3-pip python3-pil python3-mako python3-ply python3-yaml python3-markupsafe \
         glslang-tools bison flex ccache fonts-dejavu-core \
         libx11-xcb-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev \

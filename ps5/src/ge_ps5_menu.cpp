@@ -13,12 +13,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
 #include <imgui.h>
 
 #include <rex/cvar.h>
+#include <rex/graphics/graphics_system.h>
 #include <rex/input/ps5/ps5_input_driver.h>
 #include <rex/logging.h>
 #include <rex/ui/imgui_dialog.h>
@@ -40,6 +42,12 @@ REXCVAR_DEFINE_STRING(ps5_bind_fire, "r2", "PS5", "DualSense button for Fire (RT
 REXCVAR_DEFINE_STRING(ps5_bind_crouch, "l3", "PS5", "DualSense button for Crouch (L3)");
 REXCVAR_DEFINE_STRING(ps5_bind_objectives, "touchpad", "PS5",
                       "DualSense button for Objectives / Scores (Back)");
+
+REXCVAR_DEFINE_BOOL(ps5_vibration, true, "PS5", "DualSense vibration");
+REXCVAR_DEFINE_STRING(ps5_gyro, "off", "PS5",
+                      "Gyro aiming: off, aim (while aiming with L2) or on (always)");
+REXCVAR_DEFINE_DOUBLE(ps5_gyro_speed, 1.0, "PS5", "Gyro aiming speed").range(0.2, 3.0);
+REXCVAR_DEFINE_BOOL(ps5_gyro_invert_y, false, "PS5", "Gyro aiming: invert up/down");
 
 namespace ge::ps5menu {
 namespace {
@@ -118,6 +126,36 @@ void Remap(PadState& p) {
   }
 }
 
+// Gyro aiming: the DualSense's turn rate is added to the right stick, past the
+// game's deadzone so small movements count. Read once a frame per pad.
+std::atomic<int> g_gyro_mode{0};  // 0 off, 1 while aiming (L2), 2 always
+std::atomic<float> g_gyro_speed{1.0f};
+std::atomic<bool> g_gyro_invert{false};
+std::atomic<float> g_deadzone{0.2f};
+void LoadGyro() {
+  const std::string m = rex::cvar::GetFlagByName("ps5_gyro");
+  g_gyro_mode = m == "on" ? 2 : m == "aim" ? 1 : 0;
+  g_gyro_speed = float(std::atof(rex::cvar::GetFlagByName("ps5_gyro_speed").c_str()));
+  g_gyro_invert = rex::cvar::GetFlagByName("ps5_gyro_invert_y") == "true";
+  g_deadzone = float(std::atof(rex::cvar::GetFlagByName("ge_pad_deadzone").c_str()));
+  rex::input::ps5::SetVibrationEnabled(rex::cvar::GetFlagByName("ps5_vibration") == "true");
+}
+void GyroAxis(uint8_t& stick, float rate) {
+  constexpr float kNoise = 0.03f;  // rad/s: a held pad's tremor
+  if (std::fabs(rate) < kNoise) return;
+  const float sign = rate > 0 ? 1.0f : -1.0f;
+  const float dz = std::clamp(g_deadzone.load(), 0.0f, 0.5f) * 127.0f;
+  const float push = dz + (std::fabs(rate) - kNoise) * g_gyro_speed.load() * 60.0f;
+  const float v = float(stick) + sign * push;
+  stick = uint8_t(std::clamp(v, 0.0f, 255.0f));
+}
+void Gyro(PadState& p) {
+  const int mode = g_gyro_mode.load();
+  if (mode == 0 || (mode == 1 && p.l2 <= 64)) return;
+  GyroAxis(p.rx, -p.gyro_y);  // turning the pad left (+y) looks left
+  GyroAxis(p.ry, g_gyro_invert.load() ? p.gyro_x : -p.gyro_x);  // tilting it up looks up
+}
+
 // --- State shared with the game's threads ------------------------------------
 Hooks g_hooks;
 std::atomic<bool> g_open{false};
@@ -143,6 +181,7 @@ bool Filter(PadState& p) {
     g_swallow.store(false);
   }
   Remap(p);
+  Gyro(p);
   return false;
 }
 
@@ -177,7 +216,20 @@ struct Row {
   int action = -1;           // Bind: the action
   std::function<void()> run;  // Action
   const char* help = nullptr;
+  bool restart = false;  // takes effect after a restart
 };
+// The values at start, for the rows that need a restart.
+std::vector<std::pair<std::string, std::string>> g_boot;
+bool NeedsRestart(const Row& r) {
+  if (!r.cvar) return false;
+  bool needs = r.restart;
+  if (const auto* e = rex::cvar::GetFlagInfo(r.cvar))
+    needs |= e->lifecycle == rex::cvar::Lifecycle::kRequiresRestart;
+  if (!needs) return false;
+  for (const auto& [name, value] : g_boot)
+    if (name == r.cvar) return value != rex::cvar::GetFlagByName(r.cvar);
+  return false;
+}
 
 Row Toggle(const char* label, const char* cvar, const char* help = nullptr) {
   Row r{Kind::Toggle, label, cvar};
@@ -189,6 +241,10 @@ Row Slider(const char* label, const char* cvar, float min, float max, float step
   r.min = min;
   r.max = max;
   r.step = step;
+  return r;
+}
+Row Restart(Row r) {
+  r.restart = true;
   return r;
 }
 Row Pick(const char* label, const char* cvar, std::vector<Choice> choices, const char* help = nullptr) {
@@ -220,13 +276,26 @@ std::vector<Tab> BuildTabs() {
                    Toggle("Camera Bob", "ge_view_bob"),
                    Toggle("Show Crosshair", "ge_center_dot",
                           "A dot in the middle of the screen when not aiming.")}});
+  tabs.push_back({"MOTION", "VIBRATION & GYRO",
+                  {Toggle("Vibration", "ps5_vibration"),
+                   Pick("Gyro Aiming", "ps5_gyro", {{"OFF", "off"}, {"While Aiming", "aim"}, {"Always", "on"}},
+                        "Turn and tilt the controller to aim. While Aiming: only with L2 held."),
+                   Slider("Gyro Speed", "ps5_gyro_speed", 0.2f, 3.0f, 0.1f),
+                   Toggle("Gyro Invert Up/Down", "ps5_gyro_invert_y")}});
   tabs.push_back({"VIDEO", "VIDEO",
-                  {Pick("Screen Ratio", "ge_screen_ratio", {{"16:9", "16:9"}, {"4:3", "4:3"}, {"21:9", "21:9"}}),
+                  {Restart(Pick("Resolution", "ge_render_scale",
+                        {{"720p", "1"}, {"1440p", "2"}, {"4K", "3"}},
+                        "The size the game draws at. Restart the game to apply.")),
+                   Pick("Screen Ratio", "ge_screen_ratio", {{"16:9", "16:9"}, {"4:3", "4:3"}, {"21:9", "21:9"}}),
                    Pick("Upscaling", "ge_upscaling", {{"FSR", "on"}, {"OFF", "off"}}),
                    Pick("Texture Filtering", "anisotropic_override",
                         {{"Bilinear", "0"}, {"4x", "3"}, {"8x", "4"}, {"16x", "5"}}),
                    Pick("Anti-Aliasing", "swap_post_effect",
                         {{"OFF", "none"}, {"FXAA", "fxaa"}, {"FXAA Extreme", "fxaa_extreme"}}),
+                   Pick("New Shaders", "vulkan_async_skip_incomplete_frames",
+                        {{"Wait", "true"}, {"Keep Moving", "false"}},
+                        "The first time a place is seen its shaders are built. Wait: short "
+                        "hitches. Keep Moving: no hitch, some things appear a moment later."),
                    Toggle("Show FPS", "ge_show_fps")}});
   tabs.push_back({"PICTURE", "PICTURE",
                   {Toggle("Post-Processing", "postfx_enabled", "The settings below apply with this on."),
@@ -253,11 +322,25 @@ std::vector<Tab> BuildTabs() {
   tabs.push_back(std::move(buttons));
   Row resume{Kind::Action, "Resume Game"};
   resume.run = [] {};  // closes the menu (see Choose)
+  Row restart{Kind::Action, "Restart Game"};
+  restart.help = "Saves the settings and starts the game again, for settings marked RESTART REQUIRED.";
+  restart.run = [] {
+    if (g_hooks.restart) g_hooks.restart();
+  };
   Row quit{Kind::Action, "Quit Game"};
   quit.run = [] {
     if (g_hooks.quit) g_hooks.quit();
   };
-  tabs.push_back({"SYSTEM", "SYSTEM", {resume, quit}});
+  tabs.push_back({"EXTRAS", "EXTRAS",
+                  {Toggle("Unlock Everything", "ge_unlock_all",
+                          "Every mission and difficulty, 007 mode and all cheats, as completed."),
+                   Toggle("N64 Glass and Cameras", "ge_n64_glass_hits",
+                          "Bullets pass through door windows; a shot on a camera's lens destroys it."),
+                   Toggle("Rigid Classic Heads", "ge_classic_heads_rigid",
+                          "Classic graphics: guard heads move with the neck as on the N64."),
+                   Toggle("Shared Bullet Holes", "ge_shared_holes",
+                          "Bullet holes show in both graphics modes."),
+                   resume, restart, quit}});
   return tabs;
 }
 
@@ -316,6 +399,7 @@ void Change(const Row& r, int dir) {
     default:
       break;
   }
+  LoadGyro();
 }
 
 // --- The overlay ---------------------------------------------------------------
@@ -330,10 +414,125 @@ constexpr ImU32 kTitle = IM_COL32(40, 33, 24, 255);
 constexpr ImU32 kReticle = IM_COL32(196, 36, 28, 255);
 constexpr ImU32 kStamp = IM_COL32(176, 42, 34, 60);
 
+// --- DualSense button icons -----------------------------------------------------
+// Drawn with ImGui shapes (the idea of mkw-pit-stop's pad_icons.cpp, MIT): dark
+// buttons with paper-coloured symbols, to sit on the folder.
+enum Icon { kIcoCross, kIcoCircle, kIcoSquare, kIcoTriangle, kIcoL1, kIcoR1, kIcoL2, kIcoR2,
+            kIcoL3, kIcoR3, kIcoTouchpad, kIcoOptions, kIcoDpadUD, kIcoDpadLR };
+// kSources' order, so a source's index is its icon.
+static_assert(kIcoTouchpad == 10, "icons follow kSources");
+
+constexpr ImU32 kIconBody = IM_COL32(58, 50, 38, 255);
+constexpr ImU32 kIconMark = IM_COL32(236, 228, 204, 255);
+
+// Draws the icon centred at c, h high; returns its width.
+float DrawIcon(ImDrawList* dl, ImFont* font, ImVec2 c, float h, int icon, ImU32 body = kIconBody) {
+  const float r = h * 0.5f, k = h * 0.21f, t = h * 0.085f;
+  auto label = [&](const char* txt, float size) {
+    const ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0, txt);
+    dl->AddText(font, size, {c.x - ts.x * 0.5f, c.y - ts.y * 0.5f}, kIconMark, txt);
+  };
+  switch (icon) {
+    case kIcoCross: case kIcoCircle: case kIcoSquare: case kIcoTriangle:
+      dl->AddCircleFilled(c, r, body);
+      if (icon == kIcoCross) {
+        dl->AddLine({c.x - k, c.y - k}, {c.x + k, c.y + k}, kIconMark, t);
+        dl->AddLine({c.x - k, c.y + k}, {c.x + k, c.y - k}, kIconMark, t);
+      } else if (icon == kIcoCircle) {
+        dl->AddCircle(c, k * 1.05f, kIconMark, 0, t);
+      } else if (icon == kIcoSquare) {
+        dl->AddRect({c.x - k, c.y - k}, {c.x + k, c.y + k}, kIconMark, 0, 0, t);
+      } else {
+        dl->AddTriangle({c.x, c.y - k * 1.15f}, {c.x - k * 1.1f, c.y + k * 0.8f},
+                        {c.x + k * 1.1f, c.y + k * 0.8f}, kIconMark, t);
+      }
+      return h;
+    case kIcoL3: case kIcoR3:  // a stick: ring around the label
+      dl->AddCircleFilled(c, r, body);
+      dl->AddCircle(c, r * 0.78f, kIconMark, 0, h * 0.05f);
+      label(icon == kIcoL3 ? "L3" : "R3", h * 0.40f);
+      return h;
+    case kIcoL1: case kIcoR1: case kIcoL2: case kIcoR2: {  // shoulder / trigger tabs
+      const bool trig = icon == kIcoL2 || icon == kIcoR2;
+      const float hw = h * 0.68f, top = trig ? h * 0.5f : h * 0.36f;
+      dl->AddRectFilled({c.x - hw, c.y - top}, {c.x + hw, c.y + h * 0.36f}, body, h * 0.22f,
+                        trig ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll);
+      const char* names[] = {"L1", "R1", "L2", "R2"};
+      label(names[icon - kIcoL1], h * 0.46f);
+      return hw * 2;
+    }
+    case kIcoTouchpad: {
+      const float hw = h * 0.95f, hh = h * 0.40f;
+      dl->AddRectFilled({c.x - hw, c.y - hh}, {c.x + hw, c.y + hh}, body, h * 0.12f,
+                        ImDrawFlags_RoundCornersBottom);
+      dl->AddLine({c.x - hw * 0.6f, c.y + hh * 0.35f}, {c.x + hw * 0.6f, c.y + hh * 0.35f}, kIconMark,
+                  h * 0.05f);
+      return hw * 2;
+    }
+    case kIcoOptions: {  // a pill with three lines
+      const float hw = h * 0.26f, hh = h * 0.42f;
+      dl->AddRectFilled({c.x - hw, c.y - hh}, {c.x + hw, c.y + hh}, body, hw);
+      for (int i = -1; i <= 1; ++i)
+        dl->AddLine({c.x - hw * 0.5f, c.y + i * h * 0.13f}, {c.x + hw * 0.5f, c.y + i * h * 0.13f},
+                    kIconMark, h * 0.05f);
+      return hw * 2;
+    }
+    default: {  // the d-pad, arrows on the two directions used
+      const float L = r, w = h * 0.17f, a = h * 0.12f, d = L * 0.62f;
+      dl->AddRectFilled({c.x - L, c.y - w}, {c.x + L, c.y + w}, body, h * 0.04f);
+      dl->AddRectFilled({c.x - w, c.y - L}, {c.x + w, c.y + L}, body, h * 0.04f);
+      if (icon == kIcoDpadUD) {
+        dl->AddTriangleFilled({c.x, c.y - d - a}, {c.x - a, c.y - d + a * 0.6f}, {c.x + a, c.y - d + a * 0.6f}, kIconMark);
+        dl->AddTriangleFilled({c.x, c.y + d + a}, {c.x + a, c.y + d - a * 0.6f}, {c.x - a, c.y + d - a * 0.6f}, kIconMark);
+      } else {
+        dl->AddTriangleFilled({c.x - d - a, c.y}, {c.x - d + a * 0.6f, c.y + a}, {c.x - d + a * 0.6f, c.y - a}, kIconMark);
+        dl->AddTriangleFilled({c.x + d + a, c.y}, {c.x + d - a * 0.6f, c.y - a}, {c.x + d - a * 0.6f, c.y + a}, kIconMark);
+      }
+      return h;
+    }
+  }
+}
+
+// A line of icons and words, from x at the text's top y: {icon, text} pairs, icon -1 for none.
+struct HintPart { int icon; const char* text; };
+void DrawHint(ImDrawList* dl, ImFont* font, float size, ImVec2 p, ImU32 col,
+              std::initializer_list<HintPart> parts) {
+  float x = p.x;
+  const float h = size * 1.15f, gap = size * 0.3f;
+  for (const HintPart& part : parts) {
+    if (part.icon >= 0) {
+      // Measure first with a throwaway: the icon's width depends on its kind.
+      const float w = part.icon == kIcoTouchpad ? h * 1.9f
+                      : (part.icon >= kIcoL1 && part.icon <= kIcoR2) ? h * 1.36f
+                      : part.icon == kIcoOptions ? h * 0.52f : h;
+      DrawIcon(dl, font, {x + w * 0.5f, p.y + size * 0.55f}, h, part.icon);
+      x += w + gap;
+    }
+    if (part.text && *part.text) {
+      dl->AddText(font, size, {x, p.y}, col, part.text);
+      x += font->CalcTextSizeA(size, FLT_MAX, 0, part.text).x + gap * 2.5f;
+    }
+  }
+}
+
 uint64_t NowMs() {
   return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
                       std::chrono::steady_clock::now().time_since_epoch())
                       .count());
+}
+
+// Draws text turned by `angle` (radians) about `pivot` (as ge_menu.cpp does).
+void AddTextRotated(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 col,
+                    const char* text, float angle, ImVec2 pivot) {
+  const int v0 = dl->VtxBuffer.Size;
+  dl->AddText(font, size, pos, col, text);
+  const float sn = std::sin(angle), cs = std::cos(angle);
+  for (int i = v0; i < dl->VtxBuffer.Size; ++i) {
+    ImDrawVert& v = dl->VtxBuffer[i];
+    const float dx = v.pos.x - pivot.x, dy = v.pos.y - pivot.y;
+    v.pos.x = pivot.x + dx * cs - dy * sn;
+    v.pos.y = pivot.y + dx * sn + dy * cs;
+  }
 }
 
 class Ps5Menu;
@@ -470,16 +669,17 @@ class Ps5Menu : public rex::ui::ImGuiDialog {
       const ImVec2 b{f1.x + tw - (sel ? 0 : 8 * s), f0.y + (t + 1) * th - 4 * s};
       dl->AddRectFilled(a, b, sel ? kTabSel : kTab, 8 * s, ImDrawFlags_RoundCornersRight);
       dl->AddRect(a, b, kFolderEdge, 8 * s, ImDrawFlags_RoundCornersRight, 2 * s);
-      // The label, one letter under the other.
+      // The label, turned to read down the tab (as on the PC port's folder).
       const char* label = tabs_[t].label;
-      const float ls = 17 * s;
-      const int n = int(std::strlen(label));
-      float y = (a.y + b.y) * 0.5f - n * ls * 0.5f;
-      for (int i = 0; i < n; ++i, y += ls) {
-        const char ch[2] = {label[i], 0};
-        const ImVec2 sz = Sans()->CalcTextSizeA(ls, FLT_MAX, 0, ch);
-        dl->AddText(Sans(), ls, {(a.x + b.x) * 0.5f - sz.x * 0.5f, y}, sel ? kTitle : kInkDim, ch);
+      float ls = 19 * s;
+      ImVec2 sz = Sans()->CalcTextSizeA(ls, FLT_MAX, 0, label);
+      if (sz.x > th - 18 * s) {  // fit the tab
+        ls *= (th - 18 * s) / sz.x;
+        sz = Sans()->CalcTextSizeA(ls, FLT_MAX, 0, label);
       }
+      const ImVec2 centre{(a.x + b.x) * 0.5f + 2 * s, (a.y + b.y) * 0.5f};
+      AddTextRotated(dl, Sans(), ls, {centre.x - sz.x * 0.5f, centre.y - sz.y * 0.5f},
+                     sel ? kTitle : kInkDim, label, 1.5707963f, centre);
     }
     dl->AddRectFilled(f0, f1, kFolder, 6 * s);
     dl->AddRect(f0, f1, kFolderEdge, 6 * s, 0, 3 * s);
@@ -515,9 +715,23 @@ class Ps5Menu : public rex::ui::ImGuiDialog {
         dl->AddRectFilled(b0, {b0.x + bw, b0.y + 6 * s}, kTab);
         dl->AddRectFilled(b0, {b0.x + bw * std::clamp(frac, 0.0f, 1.0f), b0.y + 6 * s}, kReticle);
       }
-      if (!v.empty()) {
+      if (r.kind == Kind::Bind && !(sel && g_capturing.load())) {
+        const float ih = rs * 1.15f;
+        const int src = g_map[r.action].load();
+        const float w = src == kIcoTouchpad ? ih * 1.9f
+                        : (src >= kIcoL1 && src <= kIcoR2) ? ih * 1.36f : ih;
+        DrawIcon(dl, Sans(), {value_x + w * 0.5f, y + rs * 0.6f}, ih, src,
+                 sel ? kReticle : kIconBody);
+        dl->AddText(Sans(), rs * 0.8f, {value_x + w + 16 * s, y + rs * 0.12f}, sel ? kReticle : kInkDim,
+                    v.c_str());
+      } else if (!v.empty()) {
         const std::string shown = r.kind == Kind::Bind || r.kind == Kind::Slider ? v : "< " + v + " >";
         dl->AddText(Sans(), rs, {value_x, y}, sel ? kReticle : kInk, shown.c_str());
+        if (NeedsRestart(r)) {
+          const float vw = Sans()->CalcTextSizeA(rs, FLT_MAX, 0, shown.c_str()).x;
+          dl->AddText(Sans(), rs * 0.62f, {value_x + vw + 14 * s, y + rs * 0.3f}, kReticle,
+                      "RESTART REQUIRED");
+        }
       }
     }
 
@@ -525,10 +739,14 @@ class Ps5Menu : public rex::ui::ImGuiDialog {
     const Row& r = tab.rows[row_];
     if (r.help)
       dl->AddText(Sans(), 18 * s, {f0.x + 40 * s, f1.y - 78 * s}, kInkDim, r.help);
-    const char* hint = g_capturing.load() ? "Press the button for this action  -  OPTIONS cancel"
-                                          : "L1/R1 page   UP/DOWN choose   LEFT/RIGHT change   "
-                                            "CROSS select   CIRCLE close";
-    dl->AddText(Sans(), 18 * s, {f0.x + 40 * s, f1.y - 46 * s}, kInkDim, hint);
+    const ImVec2 hp{f0.x + 40 * s, f1.y - 48 * s};
+    if (g_capturing.load())
+      DrawHint(dl, Sans(), 18 * s, hp, kInkDim,
+               {{-1, "Press the button for this action"}, {kIcoOptions, "cancel"}});
+    else
+      DrawHint(dl, Sans(), 18 * s, hp, kInkDim,
+               {{kIcoL1, ""}, {kIcoR1, "page"}, {kIcoDpadUD, "choose"}, {kIcoDpadLR, "change"},
+                {kIcoCross, "select"}, {kIcoCircle, "close"}});
   }
 
   std::vector<Tab> tabs_;
@@ -550,10 +768,59 @@ void AddFonts(ImFontAtlas* atlas) {
   if (!g_sans || !g_serif) REXLOG_WARN("PS5 menu: fonts not found in /app0/fonts, using the SDK font");
 }
 
+// The loading screen while the stored shaders are compiled at start (the
+// runtime does that before the game runs: no stutter for what was seen before).
+class PreloadScreen : public rex::ui::ImGuiDialog {
+ public:
+  explicit PreloadScreen(rex::ui::ImGuiDrawer* drawer) : rex::ui::ImGuiDialog(drawer) {}
+
+ protected:
+  void OnDraw(ImGuiIO& io) override {
+    const auto p = rex::graphics::GetShaderPreloadProgress();
+    if (p.active) seen_ = true;
+    if ((seen_ && !p.active) || (!seen_ && ++idle_frames_ > 1200)) {
+      Close();
+      return;
+    }
+    if (!p.active) return;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const ImVec2 ds = io.DisplaySize;
+    const float s = ds.y / 1080.0f;
+    dl->AddRectFilled({0, 0}, ds, IM_COL32(10, 9, 7, 255));
+    const ImVec2 c{ds.x * 0.5f, ds.y * 0.5f};
+    const ImVec2 f0{c.x - 360 * s, c.y - 120 * s}, f1{c.x + 360 * s, c.y + 120 * s};
+    dl->AddRectFilled({f0.x + 10 * s, f0.y + 12 * s}, {f1.x + 10 * s, f1.y + 12 * s}, IM_COL32(0, 0, 0, 120), 6 * s);
+    dl->AddRectFilled(f0, f1, kFolder, 6 * s);
+    dl->AddRect(f0, f1, kFolderEdge, 6 * s, 0, 2 * s);
+    dl->AddText(Serif(), 44 * s, {f0.x + 40 * s, f0.y + 26 * s}, kTitle, "GOLDENEYE 007");
+    char line[96];
+    if (p.total)
+      std::snprintf(line, sizeof(line), "Preparing shaders  %u / %u", p.done, p.total);
+    else
+      std::snprintf(line, sizeof(line), "Preparing shaders...");
+    dl->AddText(Sans(), 24 * s, {f0.x + 40 * s, f0.y + 100 * s}, kInk, line);
+    const ImVec2 b0{f0.x + 40 * s, f0.y + 150 * s}, b1{f1.x - 40 * s, f0.y + 162 * s};
+    dl->AddRectFilled(b0, b1, kTab);
+    const float frac = p.total ? float(p.done) / float(p.total) : 0.0f;
+    dl->AddRectFilled(b0, {b0.x + (b1.x - b0.x) * std::clamp(frac, 0.0f, 1.0f), b1.y}, kReticle);
+    dl->AddText(Sans(), 17 * s, {f0.x + 40 * s, f0.y + 184 * s}, kInkDim,
+                "Only what you have seen before. New places compile once, then are kept.");
+  }
+
+ private:
+  bool seen_ = false;
+  int idle_frames_ = 0;
+};
+
 void Install(Hooks hooks) {
   g_hooks = std::move(hooks);
   LoadMap();
+  LoadGyro();
+  for (const Tab& tab : BuildTabs())  // every row's value at start (see NeedsRestart)
+    for (const Row& r : tab.rows)
+      if (r.cvar) g_boot.emplace_back(r.cvar, rex::cvar::GetFlagByName(r.cvar));
   rex::input::ps5::SetPadFilter(Filter);
+  if (g_hooks.drawer) new PreloadScreen(g_hooks.drawer);  // deletes itself when done
 }
 
 void Open() {

@@ -14,6 +14,7 @@
 #include <rex/filesystem.h>
 
 #include <cctype>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -43,6 +44,24 @@ inline std::filesystem::path CustomUserDataRoot() {
   return std::filesystem::path(std::u8string(line.begin(), line.end()));
 }
 
+#if REX_PLATFORM_PS5
+// The PS5: saves, settings, caches and logs in the app folder (/app0), as on
+// PC; when that is read-only (a mounted .ffpkg image) in /data/GoldenEye007.
+inline std::filesystem::path Ps5WritableRoot() {
+  static const std::filesystem::path root = [] {
+    const std::filesystem::path probe = "/app0/.ge-write-test";
+    if (std::FILE* f = std::fopen(probe.c_str(), "wb")) {
+      std::fclose(f);
+      std::remove(probe.c_str());
+      return std::filesystem::path("/app0");
+    }
+    return std::filesystem::path("/data/GoldenEye007");
+  }();
+  return root;
+}
+inline std::filesystem::path UserDataRoot() { return Ps5WritableRoot() / "userdata"; }
+inline std::filesystem::path ConfigPath() { return Ps5WritableRoot() / "ge.toml"; }
+#else
 // Saves, settings and caches: the chosen folder, else <data root>\userdata.
 inline std::filesystem::path UserDataRoot() {
   const auto custom = CustomUserDataRoot();
@@ -52,5 +71,6 @@ inline std::filesystem::path UserDataRoot() {
 inline std::filesystem::path ConfigPath() {
   return InRuntimeFolder() ? UserDataRoot() / "ge.toml" : DataRoot() / "ge.toml";
 }
+#endif
 
 }  // namespace ge

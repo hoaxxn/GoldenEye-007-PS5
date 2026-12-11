@@ -1,14 +1,31 @@
 <div align="center">
 
-# GoldenEye 007 for PS5
+# GoldenEye 007: XBLA Remaster for PS5
 
-A PlayStation 5 homebrew port of **GoldenEye 007**, the unreleased Xbox 360 (XBLA) remaster.<br>
+A native PlayStation 5 homebrew port of **GoldenEye 007: XBLA Remaster**, the unreleased Xbox 360
+(XBLA) remaster, statically recompiled, with the original N64 graphics one button away (R1).<br>
+Not to be confused with N64-based GoldenEye ports: this one is the Xbox 360 remaster and needs its XBLA package.<br>
 Based on [CaiusCodes' GoldenEye 007 XBLA PC Recomp](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp):
 this repository is that project, made to run on the PS5. For Windows or Linux, use the original.
 
 <em>Requires your own copy of GoldenEye 007 XBLA. No game files are included or downloaded.</em>
 
 </div>
+
+<p align="center">
+  <img src="docs/screenshots/dam-overlook.jpg" width="49%" alt="Dam, remastered graphics">
+  <img src="docs/screenshots/guard.jpg" width="49%" alt="A guard up close, remastered graphics">
+</p>
+<p align="center">
+  <img src="docs/screenshots/dam-remaster.jpg" width="49%" alt="The dam's guard tower in the remastered graphics">
+  <img src="docs/screenshots/dam-classic.jpg" width="49%" alt="The same spot in the original N64 graphics">
+  <br><em>The same spot, remastered and original graphics: R1 switches between them at any time.</em>
+</p>
+<p align="center">
+  <img src="docs/screenshots/menu-controls.jpg" width="49%" alt="The settings menu, CONTROLS page">
+  <img src="docs/screenshots/menu-buttons.jpg" width="49%" alt="The settings menu, BUTTONS page with DualSense buttons">
+  <br><em>Options + touchpad opens the settings menu. All screenshots taken on a base PS5.</em>
+</p>
 
 ## Status
 
@@ -19,64 +36,89 @@ original graphics (switch with R1) both drawn correctly.
 |---|---|
 | Single player | works |
 | Split-screen | untested |
-| Settings menu (Options + touchpad) | new, see below |
+| Settings menu (Options + touchpad) | works |
 | LAN / System Link, online | off for now |
-| Known issues | the gold ring in the first GoldenEye logo shows grey |
+| Known issues | the gold ring in the first GoldenEye logo shows grey; short stutters the first time a place is seen (see below) |
 
 ## Playing
 
-1. Build the app folder `PPSA58410` yourself from **your own** GoldenEye 007 XBLA package (below).
-2. Copy the whole folder to your PS5 (e.g. by FTP) and start it with your homebrew launcher.
+1. Build the app yourself from **your own** GoldenEye 007 XBLA package (below).
+2. Copy the folder `PPSA58410` to your PS5 (e.g. by FTP) and start it with your homebrew launcher,
+   or, if you built the single file `PPSA58410.ffpkg`, put that where ShadowMountPlus mounts it.
 
-Saves, the log and `ge.toml` (settings) are written to the app folder.
+### Shaders and the first stutters
+
+The Xbox 360 game builds its graphics shaders as it meets them, so the first time you see a place
+or an effect the game may stutter for a moment (a short drop in frame rate) while the PS5 compiles
+it. Every compiled shader is kept (`userdata/cache`) and compiled again at the next start, before
+the game runs ("Preparing shaders"): a place stutters only the first time, and the cache survives
+rebuilds and updates.
+
+Compiling everything in advance is not possible: which shaders a place needs, and in which
+combination with the game's render settings, only shows when the game draws it. Nothing can list
+them beforehand, and a cache can't be shipped, as it is made from the game's own data. So the first
+time through each level costs a few hitches; after that it plays smoothly.
+
+VIDEO > **New Shaders** chooses what happens meanwhile: **Wait** (default) holds the picture until
+the shader is ready (a short hitch); **Keep Moving** keeps the picture going, and what the new
+shader draws appears a moment later.
+
+Saves, the log (`logs/`) and `ge.toml` (settings) are written to the app folder; when the app is a
+read-only `.ffpkg`, to `/data/GoldenEye007` instead.
 
 ### Controls
 
 The game's own controls, on the DualSense: Cross = A, Circle = B, Square = X, Triangle = Y,
 L1/R1 = LB/RB, L2/R2 = LT/RT, Options = Start, touchpad click = Back (objectives / scores).
 
-**Options + touchpad** opens the settings menu and pauses the game:
+### Settings menu: Options + touchpad
+
+Press **Options and the touchpad together** at any time: the game pauses and the settings folder
+opens. L1/R1 turn the page, the d-pad (or left stick) chooses and changes, Cross selects, Circle
+closes it again and saves.
 
 | Page | |
 |---|---|
 | CONTROLS | modern stick look, look and aim speed, deadzones, weapon sway, camera bob, crosshair |
-| VIDEO | screen ratio, upscaling (FSR), texture filtering, anti-aliasing, FPS counter |
+| MOTION | vibration (on by default), gyro aiming (off, while aiming with L2, always), gyro speed |
+| VIDEO | resolution (720p, 1440p, 4K), screen ratio, upscaling (FSR), texture filtering, anti-aliasing, new shaders (wait or keep moving), FPS counter |
 | PICTURE | brightness, contrast, saturation, colour temperature, gamma, vignette, scanlines |
-| BUTTONS | put any action on any button |
-| SYSTEM | resume, quit |
+| BUTTONS | put any action on any button, shown with the DualSense's buttons |
+| EXTRAS | unlock everything (missions, 007 mode, all cheats), N64-style details, resume, restart, quit |
 
-L1/R1 change the page, up/down/left/right choose and change, Cross selects, Circle closes (and saves).
+Settings that only apply after a restart say **RESTART REQUIRED** next to them once changed:
+EXTRAS > **Restart Game** saves them and starts the game again. Return to Arcade in the game's menu
+and Quit Game go back to the PS5 home screen.
 
 ## Building it yourself
 
 You need your own **GoldenEye 007 XBLA package**: the file `30BA9271...` (about 740 MB) from your
 Xbox 360's `Content/0000000000000000/584108A9/000D0000/` folder. It is only read.
 
-### With Docker (Linux, macOS, Windows with WSL)
-
 ```bash
 git clone https://github.com/hoaxxn/GoldenEye-007-PS5.git
 cd GoldenEye-007-PS5
-ps5/tools/docker_build.sh /path/to/30BA9271...
+cp /path/to/30BA9271... xbla/
+./build.sh
 ```
 
-The app folder ends up in `ps5/out/PPSA58410`. The first build sets up the PS5 toolchain and takes
-about an hour (longer on Apple Silicon); later builds take minutes. Give Docker 8 GB of memory or more.
+That's all: `build.sh` finds the package in `xbla/` (or takes its path: `./build.sh /path/to/30BA9271...`),
+builds in Docker (Linux, macOS, Windows with WSL; give Docker 8 GB of memory or more) or directly on
+Ubuntu 24.04 x86-64 with the tools of [ps5/docker/Dockerfile](ps5/docker/Dockerfile), and puts the
+app folder in `ps5/out/PPSA58410`.
 
-### On Ubuntu 24.04 (x86-64)
+The first build sets up the PS5 toolchain and takes about an hour (longer on Apple Silicon); later
+builds take minutes.
 
-Install what [ps5/docker/Dockerfile](ps5/docker/Dockerfile) installs, then:
+**One file instead of a folder:** `GE_FFPKG=1 ./build.sh` also makes `ps5/out/PPSA58410.ffpkg`, a
+UFS2 image that ShadowMountPlus mounts and starts as it is (made with
+[SvenGDK's UFS2Tool](https://github.com/SvenGDK/UFS2Tool), fetched by the build).
 
-```bash
-ps5/tools/build_ps5.sh /path/to/30BA9271...
-```
-
-Output: `~/ge-ps5/ws/ps5/out/dist/PPSA58410`.
-
-### Your own cover
-
-Put any picture at `ps5/art/local/cover.png` (or `.jpg`) before building: it becomes the home-screen
-icon and background. Without one, a plain "GE 007" picture is used.
+**Your own cover:** put a picture you may use (your own photo, artwork, ...) at
+`ps5/art/local/cover.png` (or `.jpg`) before building: it becomes the home-screen icon and
+background. Any shape works, it is shown whole; about 1000 to 2000 pixels wide looks sharp (e.g.
+1400x1000), a 16:9 picture of 1920x1080 or more fills the background exactly. Without one, a plain
+"GE 007" picture is used.
 
 How the port works (the ReXGlue PS5 runtime, what changed for the PS5) is in [ps5/README.md](ps5/README.md).
 
@@ -85,6 +127,7 @@ How the port works (the ReXGlue PS5 runtime, what changed for the PS5) is in [ps
 - [CaiusCodes](https://github.com/CaiusCodes/GoldenEye-007-XBLA-PC-Recomp) – the GoldenEye 007 XBLA PC Recomp this port is built from, and everyone credited there ([SunJaycy](https://github.com/SunJaycy/GoldenEye-Recomp), [mrfox-1](https://github.com/mrfox-1/GoldenEye-Recomp-Watch-Music-Fix), BeanTools Community Edition).
 - [elripalda](https://github.com/elripalda) – the ReXGlue PS5 runtime.
 - [Nazky](https://github.com/Nazky) and [mihawk-99](https://github.com/mihawk-99) – the PS5 toolchain, RADV for the PS5.
+- [mkw-pit-stop](https://github.com/exploitizm/mkw-pit-stop) – the idea for drawing the DualSense button icons; [SvenGDK](https://github.com/SvenGDK/UFS2Tool) – UFS2Tool for the optional `.ffpkg`.
 - [ReXGlue](https://github.com/rexglue/rexglue-sdk) by Tom Clay and contributors, with code derived from [Xenia](https://xenia.jp).
 
 The project's own game-port code is released under [The Unlicense](LICENSE), and the community fixes under the [MIT licence](LICENSE-community-fixes-MIT.txt). The launcher includes GPL-3.0 components derived from [Velocity](https://github.com/hetelek/Velocity), and third-party dependencies keep their own licences; see [packaging/licenses](packaging/licenses) and [packaging/licenses-native](packaging/licenses-native).

@@ -92,7 +92,7 @@ cat > "$app/sce_sys/param.json" <<EOF
   "gameIntent": { "permittedIntents": [ { "intentType": "launchActivity" } ] },
   "localizedParameters": {
     "defaultLanguage": "en-US",
-    "en-US": { "titleName": "GoldenEye 007" }
+    "en-US": { "titleName": "GoldenEye 007: XBLA Remaster" }
   },
   "masterVersion": "01.00",
   "pubtools": { "creationDate": "2026-12-10 00:00:00", "loudnessSnd0": "-28.00", "toolVersion": "2.00" },

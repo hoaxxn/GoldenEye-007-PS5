@@ -138,6 +138,10 @@ namespace ge {
 // ge.toml (new username / server / online-enable) at boot, then the caller tears
 // the current process down. Launching a second instance of a running exe is fine
 // on Windows -- the image file is opened share-read.
+#if REX_PLATFORM_PS5
+extern "C" int sceSystemServiceLoadExec(const char* path, char* const argv[]);
+#endif
+
 #if !defined(_WIN32)
 void LaunchSelfDetached() {
 #if REX_PLATFORM_PS5
@@ -207,6 +211,11 @@ void RestartSelf() {
 void ExitGame(const char* why) {
   REXLOG_INFO("Game {}", why);
   rex::FlushLogging();
+#if REX_PLATFORM_PS5
+  // Leave through the system shell: a bare _exit shows the PS5's error
+  // screen instead of going back to the home screen.
+  sceSystemServiceLoadExec("exit", nullptr);
+#endif
   _exit(0);
 }
 

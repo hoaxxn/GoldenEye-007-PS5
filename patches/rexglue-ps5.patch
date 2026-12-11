@@ -557,10 +557,10 @@ index 7f9ef91b..8a845220 100644
  
    std::function<bool()> guest_input_hold_;  // [svr2011]
 diff --git a/include/rex/input/ps5/ps5_input_driver.h b/include/rex/input/ps5/ps5_input_driver.h
-index a5bbddbb..a1230540 100644
+index a5bbddbb..27d29a70 100644
 --- a/include/rex/input/ps5/ps5_input_driver.h
 +++ b/include/rex/input/ps5/ps5_input_driver.h
-@@ -4,13 +4,54 @@
+@@ -4,13 +4,60 @@
   * logged-in PS5 user that has a controller.
   */
  #include <array>
@@ -608,6 +608,12 @@ index a5bbddbb..a1230540 100644
 +void SetPadFilter(PadFilter filter);
 +// Vibration on or off (default on); off also stops the motors at the next update.
 +void SetVibrationEnabled(bool enabled);
++// Strength the game's vibration is played at (0..1, default 1), set per frame
++// by the title (e.g. lower while its own fire button is held).
++void SetVibrationScale(float scale);
++// The strength the motors run at now (0..1, after the scale): the gyro ignores
++// the shake it causes.
++float VibrationNow();
 +// Reads the first controller now, without the game (also while the game's
 +// threads are paused); false when there is none.
 +bool ReadFirstPad(PadState* out);
@@ -615,7 +621,7 @@ index a5bbddbb..a1230540 100644
  class Ps5InputDriver final : public InputDriver {
   public:
    explicit Ps5InputDriver(rex::ui::Window* window, size_t window_z_order);
-@@ -37,6 +78,8 @@ class Ps5InputDriver final : public InputDriver {
+@@ -37,6 +84,8 @@ class Ps5InputDriver final : public InputDriver {
    void RefreshPads();
    Pad* FindPad(DeviceId id);
  
@@ -6677,18 +6683,19 @@ index 2898a41d..e5e954d9 100644
      return X_ERROR_DEVICE_NOT_CONNECTED;
    }
 diff --git a/src/input/ps5/ps5_input_driver.cpp b/src/input/ps5/ps5_input_driver.cpp
-index 273b1383..56b544ec 100644
+index 273b1383..8e87d1e9 100644
 --- a/src/input/ps5/ps5_input_driver.cpp
 +++ b/src/input/ps5/ps5_input_driver.cpp
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,8 @@
   */
  #include <rex/input/ps5/ps5_input_driver.h>
  
++#include <algorithm>
 +#include <atomic>
  #include <chrono>
  #include <cstring>
  
-@@ -31,6 +32,9 @@ struct ScePadVibrationParam {
+@@ -31,6 +33,9 @@ struct ScePadVibrationParam {
    uint8_t small_motor;
  };
  int scePadSetVibration(int32_t handle, const ScePadVibrationParam* param);
@@ -6698,12 +6705,14 @@ index 273b1383..56b544ec 100644
  }
  
  namespace rex::input::ps5 {
-@@ -77,6 +81,21 @@ int16_t AxisToXbox(uint8_t value, bool flip) {
+@@ -77,6 +82,23 @@ int16_t AxisToXbox(uint8_t value, bool flip) {
    return int16_t(v);
  }
  
 +PadFilter g_pad_filter;
 +std::atomic<bool> g_vibration{true};
++std::atomic<float> g_vibration_scale{1.0f};
++std::atomic<float> g_vibration_now{0.0f};
 +constexpr size_t kGyroInRest = 0x28 - 12;  // ScePadData's angular velocity, after the head
 +
 +void ReadGyro(const ScePadDataHead& data, PadState* ps) {
@@ -6720,12 +6729,14 @@ index 273b1383..56b544ec 100644
  uint64_t NowMs() {
    return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
                        std::chrono::steady_clock::now().time_since_epoch())
-@@ -85,10 +104,36 @@ uint64_t NowMs() {
+@@ -85,10 +107,38 @@ uint64_t NowMs() {
  
  }  // namespace
  
 +void SetPadFilter(PadFilter filter) { g_pad_filter = std::move(filter); }
 +void SetVibrationEnabled(bool enabled) { g_vibration = enabled; }
++void SetVibrationScale(float scale) { g_vibration_scale = std::clamp(scale, 0.0f, 1.0f); }
++float VibrationNow() { return g_vibration_now.load(); }
 +
 +bool ReadFirstPad(PadState* out) {
 +  // No mutex_: a game thread paused inside GetDeviceState may hold it.
@@ -6758,7 +6769,7 @@ index 273b1383..56b544ec 100644
    for (Pad& pad : pads_) {
      if (pad.handle >= 0) scePadClose(pad.handle);
    }
-@@ -129,7 +174,10 @@ void Ps5InputDriver::RefreshPads() {
+@@ -129,7 +179,10 @@ void Ps5InputDriver::RefreshPads() {
        pad.handle = handle;
        pad.id = DeviceId(++next_device_id_);
        pad.packet_number = 0;
@@ -6770,7 +6781,7 @@ index 273b1383..56b544ec 100644
        break;
      }
    }
-@@ -166,6 +214,24 @@ X_RESULT Ps5InputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+@@ -166,6 +219,24 @@ X_RESULT Ps5InputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
      return X_ERROR_DEVICE_NOT_CONNECTED;
    }
    if (!out_state) return X_ERROR_SUCCESS;
@@ -6795,7 +6806,7 @@ index 273b1383..56b544ec 100644
    const uint32_t b = is_active() ? data.buttons : 0;
    uint16_t buttons = 0;
    if (b & kPadUp) buttons |= X_INPUT_GAMEPAD_DPAD_UP;
-@@ -229,9 +295,14 @@ X_RESULT Ps5InputDriver::SetDeviceVibration(DeviceId id, X_INPUT_VIBRATION* vibr
+@@ -229,9 +300,16 @@ X_RESULT Ps5InputDriver::SetDeviceVibration(DeviceId id, X_INPUT_VIBRATION* vibr
    if (!pad) return X_ERROR_DEVICE_NOT_CONNECTED;
    if (vibration) {
      ScePadVibrationParam param;
@@ -6803,8 +6814,10 @@ index 273b1383..56b544ec 100644
 -    param.small_motor = uint8_t(uint16_t(vibration->right_motor_speed) >> 8);
 -    scePadSetVibration(pad->handle, &param);
 +    const bool on = g_vibration.load();
-+    param.large_motor = on ? uint8_t(uint16_t(vibration->left_motor_speed) >> 8) : 0;
-+    param.small_motor = on ? uint8_t(uint16_t(vibration->right_motor_speed) >> 8) : 0;
++    const float k = on ? g_vibration_scale.load() : 0.0f;
++    param.large_motor = uint8_t(float(uint16_t(vibration->left_motor_speed) >> 8) * k + 0.5f);
++    param.small_motor = uint8_t(float(uint16_t(vibration->right_motor_speed) >> 8) * k + 0.5f);
++    g_vibration_now = float(std::max(param.large_motor, param.small_motor)) / 255.0f;
 +    const int rc = scePadSetVibration(pad->handle, &param);
 +    static std::atomic<bool> logged{false};
 +    if ((param.large_motor || param.small_motor) && !logged.exchange(true))

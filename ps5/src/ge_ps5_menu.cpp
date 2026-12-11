@@ -44,6 +44,10 @@ REXCVAR_DEFINE_STRING(ps5_bind_objectives, "touchpad", "PS5",
                       "DualSense button for Objectives / Scores (Back)");
 
 REXCVAR_DEFINE_BOOL(ps5_vibration, true, "PS5", "DualSense vibration");
+REXCVAR_DEFINE_DOUBLE(ps5_vibration_shots, 0.1, "PS5", "Vibration strength for your own shots")
+    .range(0.0, 1.0);
+REXCVAR_DEFINE_DOUBLE(ps5_vibration_hits, 1.0, "PS5", "Vibration strength for everything else (hits)")
+    .range(0.0, 1.0);
 REXCVAR_DEFINE_STRING(ps5_gyro, "off", "PS5",
                       "Gyro aiming: off, aim (while aiming with L2) or on (always)");
 REXCVAR_DEFINE_DOUBLE(ps5_gyro_speed, 2.0, "PS5", "Gyro aiming speed").range(0.2, 4.0);
@@ -132,6 +136,8 @@ std::atomic<int> g_gyro_mode{0};  // 0 off, 1 while aiming (L2), 2 always
 std::atomic<float> g_gyro_speed{1.0f};
 std::atomic<bool> g_gyro_invert{false};
 std::atomic<float> g_deadzone{0.2f};
+std::atomic<float> g_vib_shots{0.1f};
+std::atomic<float> g_vib_hits{1.0f};
 void LoadGyro() {
   const std::string m = rex::cvar::GetFlagByName("ps5_gyro");
   g_gyro_mode = m == "on" ? 2 : m == "aim" ? 1 : 0;
@@ -139,9 +145,17 @@ void LoadGyro() {
   g_gyro_invert = rex::cvar::GetFlagByName("ps5_gyro_invert_y") == "true";
   g_deadzone = float(std::atof(rex::cvar::GetFlagByName("ge_pad_deadzone").c_str()));
   rex::input::ps5::SetVibrationEnabled(rex::cvar::GetFlagByName("ps5_vibration") == "true");
+  g_vib_shots = float(std::atof(rex::cvar::GetFlagByName("ps5_vibration_shots").c_str()));
+  g_vib_hits = float(std::atof(rex::cvar::GetFlagByName("ps5_vibration_hits").c_str()));
+}
+// The game only says how hard to shake, not why: while Fire (the game's R2,
+// after Remap) is held it is taken as the player's own shots.
+void VibrationFor(const PadState& p) {
+  rex::input::ps5::SetVibrationScale(p.r2 > 64 ? g_vib_shots.load() : g_vib_hits.load());
 }
 void GyroAxis(uint8_t& stick, float rate) {
-  constexpr float kNoise = 0.03f;  // rad/s: a held pad's tremor
+  // rad/s: a held pad's tremor, a little more while the motors shake it.
+  const float kNoise = 0.03f + 0.1f * rex::input::ps5::VibrationNow();
   if (std::fabs(rate) < kNoise) return;
   const float sign = rate > 0 ? 1.0f : -1.0f;
   const float dz = std::clamp(g_deadzone.load(), 0.0f, 0.5f) * 127.0f;
@@ -154,9 +168,21 @@ void Gyro(PadState& p) {
   // After Remap, so p holds the game's buttons: Aim is L2, Precise Aim L1,
   // whichever buttons the player put them on.
   const bool aiming = p.l2 > 64 || (p.buttons & pad::kL1);
+  // While the motors run, their shake reads as a slow steady turn (the aim
+  // drifted one way while firing): a running average of what the gyro reads
+  // then (about 0.2 s) is taken off; it fades once the shaking stops.
+  static float bias_x = 0, bias_y = 0;
+  if (rex::input::ps5::VibrationNow() > 0) {
+    bias_x += (p.gyro_x - bias_x) * 0.08f;
+    bias_y += (p.gyro_y - bias_y) * 0.08f;
+  } else {
+    bias_x *= 0.8f;
+    bias_y *= 0.8f;
+  }
+  const float gx = p.gyro_x - bias_x, gy = p.gyro_y - bias_y;
   if (mode == 0 || (mode == 1 && !aiming)) return;
-  GyroAxis(p.rx, -p.gyro_y);  // turning the pad left (+y) looks left
-  GyroAxis(p.ry, g_gyro_invert.load() ? p.gyro_x : -p.gyro_x);  // tilting it up looks up
+  GyroAxis(p.rx, -gy);  // turning the pad left (+y) looks left
+  GyroAxis(p.ry, g_gyro_invert.load() ? gx : -gx);  // tilting it up looks up
 }
 
 // --- State shared with the game's threads ------------------------------------
@@ -184,6 +210,7 @@ bool Filter(PadState& p) {
     g_swallow.store(false);
   }
   Remap(p);
+  VibrationFor(p);
   Gyro(p);
   return false;
 }
@@ -281,6 +308,8 @@ std::vector<Tab> BuildTabs() {
                           "A dot in the middle of the screen when not aiming.")}});
   tabs.push_back({"MOTION", "VIBRATION & GYRO",
                   {Toggle("Vibration", "ps5_vibration"),
+                   Slider("Own Shots", "ps5_vibration_shots", 0.0f, 1.0f, 0.1f),
+                   Slider("Getting Hit", "ps5_vibration_hits", 0.0f, 1.0f, 0.1f),
                    Pick("Gyro Aiming", "ps5_gyro", {{"OFF", "off"}, {"While Aiming", "aim"}, {"Always", "on"}},
                         "Turn and tilt the controller to aim. While Aiming: only while Aim (L2) or Precise Aim (L1) is held."),
                    Slider("Gyro Speed", "ps5_gyro_speed", 0.2f, 4.0f, 0.1f),

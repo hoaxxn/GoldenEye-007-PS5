@@ -40,7 +40,7 @@ are compiled; after that it plays smoothly ([details](#shaders-and-the-first-stu
 | Settings menu (Options + touchpad) | works |
 | System Link (LAN, PS5 to PS5) | creating a match works (it waits for players); a match between two consoles is untested |
 | System Link with the PC version | not yet (the PS5 can't use the game's ports 1000/1001, so it uses 41000/41001) |
-| Known issues | the gold ring in the first GoldenEye logo shows grey; short stutters the first time a place is seen (see below) |
+| Known issues | short stutters the first time a place is seen (see below) |
 
 ## Playing
 
@@ -81,7 +81,9 @@ L1/R1 = LB/RB, L2/R2 = LT/RT, Options = Start, touchpad click = Back (objectives
 **Gyro aiming:** turn and tilt the DualSense to aim, on top of the right stick. Off by default;
 switch it on in the settings menu (MOTION): **While Aiming** (only while Aim, L2, or Precise Aim,
 L1, is held: the stick moves Bond, the controller fine-tunes the shot) or **Always**. Speed and
-up/down direction can be set there too. **Vibration** is on by default (MOTION).
+up/down direction can be set there too. **Vibration** is on by default (MOTION), with its own
+strength for your shots (while Fire is held, 10% by default) and for getting hit (100%); while the
+controller shakes, the gyro ignores the shake.
 
 ### Settings menu: Options + touchpad
 
@@ -92,11 +94,16 @@ closes it again and saves.
 | Page | |
 |---|---|
 | CONTROLS | modern stick look, look and aim speed, deadzones, weapon sway, camera bob, crosshair |
-| MOTION | vibration (on by default), gyro aiming (off, while aiming with L2 or L1, always), gyro speed |
-| VIDEO | resolution (720p, 1440p, 4K), screen ratio, upscaling (FSR), texture filtering, anti-aliasing, new shaders (wait or keep moving), FPS counter |
+| MOTION | vibration (on by default) and its strength for your own shots (10%) and for getting hit (100%), gyro aiming (off, while aiming with L2 or L1, always), gyro speed |
+| VIDEO | resolution (720p by default, 1440p, 4K), screen ratio, upscaling (FSR), texture filtering, anti-aliasing, new shaders (wait or keep moving), FPS counter |
 | PICTURE | brightness, contrast, saturation, colour temperature, gamma, vignette, scanlines |
 | BUTTONS | put any action on any button, shown with the DualSense's buttons |
 | EXTRAS | unlock everything (missions, 007 mode, all cheats), N64-style details, resume, restart, quit |
+
+**Resolution:** 720p (the default) runs steadiest. The game's graphics are simple enough that 1440p
+or 4K look hardly any different on the TV (FSR scales the picture up either way), but they cost
+more while new shaders compile: at 4K the first-time stutters are clearly stronger, 1440p is in
+between.
 
 Settings that only apply after a restart say **RESTART REQUIRED** next to them once changed:
 EXTRAS > **Restart Game** saves them and starts the game again. Return to Arcade in the game's menu
@@ -124,6 +131,23 @@ It holds no game files: GitHub builds it from this repository
 ([.github/workflows/builder-image.yml](.github/workflows/builder-image.yml)), and only the game
 itself is translated and compiled on your machine, from your package. That takes about 15 to 30
 minutes the first time (longer on Apple Silicon), later builds a few minutes.
+
+**Using the image by hand** (what `build.sh` does for you): from the cloned repository, with your
+package in `xbla/`:
+
+```bash
+docker pull --platform linux/amd64 ghcr.io/hoaxxn/goldeneye-007-ps5-builder:latest
+mkdir -p ps5/out
+docker run --rm --platform linux/amd64 \
+  -v "$PWD":/src:ro -v "$PWD/xbla":/xbla:ro -v ge-ps5-work:/home/builder/ge-ps5 -v "$PWD/ps5/out":/out \
+  ghcr.io/hoaxxn/goldeneye-007-ps5-builder:latest bash -c '
+    sudo chown builder: /home/builder/ge-ps5 /out
+    bash /src/ps5/tools/build_ps5.sh /xbla/30BA9271*
+    cp -a ~/ge-ps5/ws/ps5/out/dist/PPSA58410 /out/'
+```
+
+The app folder is then in `ps5/out/PPSA58410`. `latest` fits the newest version of this repository;
+for an older checkout, `build.sh` picks the matching tag (`sdk-...`) by itself.
 
 **Without the ready-made image** (you'd rather build every part yourself):
 

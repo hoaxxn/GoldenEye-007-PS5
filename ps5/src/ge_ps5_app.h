@@ -37,18 +37,21 @@ class GePs5App : public GeApp {
     // and the app folder already has the game.
     rex::cvar::SetFlagByName("ge_show_setup", "false");
     // The PS5's defaults (ge.toml is read after this, so a saved choice wins):
-    // 16:9 for the TV, FPS counter on. Upscaling FSR, 4x texture filtering
+    // 16:9 for the TV (720p stays: steadiest while new shaders compile). Upscaling FSR, 4x texture filtering
     // and anti-aliasing off are the PC port's defaults already.
     SetDefault("ge_screen_ratio", "16:9");
-    SetDefault("ge_show_fps", "true");
   }
 
   // Changes a setting's default, so ge.toml (which keeps only what differs
   // from the default) also keeps a choice of the PC port's old default.
   static void SetDefault(const char* name, const char* value) {
     rex::cvar::SetFlagByName(name, value);
-    if (auto* e = const_cast<rex::cvar::FlagEntry*>(rex::cvar::GetFlagInfo(name)))
+    if (auto* e = const_cast<rex::cvar::FlagEntry*>(rex::cvar::GetFlagInfo(name))) {
       e->default_value = e->getter();
+      // Still a default: SetFlagByName marked it as set at run time, which
+      // outranks ge.toml, so a saved choice (720p, 4:3, ...) was ignored.
+      e->source = rex::cvar::Source::kDefault;
+    }
   }
 
   // There is no command line on the PS5: the GPU plugin and the renderer are
